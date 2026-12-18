@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>帳帳好 AllSet 對帳</title>
+<meta name="claude:search" content="帳帳好 AllSet 對帳網頁：上傳蝦皮訂單、蝦皮進帳、電子發票與銀行入帳檔，用訂單編號逐筆比對，列出少撥、漏開發票、重複撥款等異常，並產生催收訊息草稿。綠色系工具頁，分上傳、規則、結果、催收四個步驟。類似電商財務對帳工具或 Excel 對帳範本。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  /* Layout: one scrolling workbench. Numbered steps are a real sequence: upload files, set rules, read the exceptions, send reminders. */
+  :root {
+    --bg: #f3f7f4; --surface: #ffffff; --surface-2: #eaf1ec; --ink: #14231b; --muted: #536459; --line: #d6e2d9;
+    --green: #15803d; --green-fill: #16a34a; --green-soft: #dcfce7;
+    --red: #b91c27; --red-soft: #fde4e5; --amber: #9a5207; --amber-soft: #fdefd0;
+    --blue: #1d4ed8; --blue-soft: #e0e9ff; --violet: #6d28d9; --violet-soft: #ece4fd;
+    --on-fill: #ffffff; --shadow: 0 1px 2px rgba(20,35,27,.06), 0 8px 24px rgba(20,35,27,.06);
+    --font: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1713; --surface: #16231c; --surface-2: #1c2d24; --ink: #e8f0ea; --muted: #9db3a5; --line: #2a4034;
+      --green: #4ade80; --green-fill: #16a34a; --green-soft: #153322; --red: #ff8a91; --red-soft: #3b1c20;
+      --amber: #fbbf24; --amber-soft: #3a2c10; --blue: #8fb0ff; --blue-soft: #1b2a52; --violet: #c4a8ff; --violet-soft: #2b1f4d;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3); color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1713; --surface: #16231c; --surface-2: #1c2d24; --ink: #e8f0ea; --muted: #9db3a5; --line: #2a4034;
+    --green: #4ade80; --green-fill: #16a34a; --green-soft: #153322; --red: #ff8a91; --red-soft: #3b1c20;
+    --amber: #fbbf24; --amber-soft: #3a2c10; --blue: #8fb0ff; --blue-soft: #1b2a52; --violet: #c4a8ff; --violet-soft: #2b1f4d;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3); color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.6;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 72px; }
+  .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, label:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--green-fill); display: grid; place-items: center; flex: none; }
+  .logo i { display: block; width: 18px; height: 9px; border-left: 4px solid #fff; border-bottom: 4px solid #fff; transform: rotate(-45deg) translate(1px, -2px); }
+  .brand { font-weight: 900; font-size: 20px; }
+  .badge { margin-left: auto; font-size: 13px; padding: 4px 12px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-weight: 500; }
+  .badge.real { background: var(--green-soft); color: var(--green); }
+  h1 { margin: 0; font-size: clamp(26px, 4.6vw, 38px); line-height: 1.25; font-weight: 900; text-wrap: balance; }
+  .lead { margin: 6px 0 0; color: var(--muted); max-width: 44em; }
+  .privacy { display: inline-block; margin-top: 8px; font-size: 14px; background: var(--surface-2); padding: 4px 12px; border-radius: 999px; }
+
+  .step { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; scroll-margin-top: 16px; }
+  .st-head { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  .num { width: 36px; height: 36px; border-radius: 50%; background: var(--green-fill); color: #fff; font-weight: 900; display: grid; place-items: center; flex: none; }
+  .st-head h2 { margin: 0; font-size: 22px; line-height: 1.3; }
+  .st-head p { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+  .st-head .grow { flex: 1; min-width: 200px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+  .btn { border: 0; border-radius: 12px; padding: 12px 20px; font-weight: 700; background: var(--green-fill); color: var(--on-fill); min-height: 44px; }
+  .btn:hover { filter: brightness(1.07); }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .btn.small { padding: 6px 12px; min-height: 34px; font-size: 14px; border-radius: 9px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+
+  .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .slot { border: 1.5px dashed var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; background: var(--bg); }
+  .slot.drag { border-color: var(--green-fill); background: var(--green-soft); }
+  .slot.ok { border-style: solid; border-color: var(--green-fill); background: var(--surface); }
+  .slot.err { border-style: solid; border-color: var(--red); }
+  .slot h3 { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-weight: 500; }
+  .slot .hint { font-size: 13px; color: var(--muted); margin: 0; }
+  .slot .state { font-size: 14px; margin: 0; overflow-wrap: anywhere; }
+  .slot .state.good { color: var(--green); font-weight: 700; }
+  .slot .state.bad { color: var(--red); font-weight: 700; }
+  .pick { position: relative; }
+  .pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+  .slot details { font-size: 14px; }
+  .slot summary { cursor: pointer; color: var(--muted); }
+  .map { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; margin-top: 8px; align-items: center; }
+  .map select { min-width: 0; width: 100%; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
+
+  .params { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .params label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+  .params input { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); min-height: 40px; }
+  .rule-note { font-size: 14px; color: var(--muted); margin: 0; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface-2); border-radius: 14px; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; }
+  .tile b { font-size: 28px; line-height: 1.2; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .tile span { font-size: 14px; color: var(--muted); }
+  .tile.good b { color: var(--green); }
+  .tile.warn b { color: var(--red); }
+
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 14px; min-height: 34px; }
+  .chip[aria-pressed="true"] { background: var(--green-fill); color: var(--on-fill); border-color: var(--green-fill); }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 14.5px; }
+  th { text-align: left; font-weight: 700; padding: 10px 12px; background: var(--surface-2); position: sticky; top: 0; white-space: nowrap; }
+  td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+  td.num-c, th.num-c { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td label { white-space: nowrap; }
+  tr.done td { opacity: .5; }
+  tr.done td.what { text-decoration: line-through; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .pill.red { background: var(--red-soft); color: var(--red); }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); }
+  .pill.violet { background: var(--violet-soft); color: var(--violet); }
+  .pill.green { background: var(--green-soft); color: var(--green); }
+  .empty { padding: 20px; text-align: center; color: var(--muted); }
+  .sub { margin: 0; font-size: 17px; }
+  details.bank summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .card.sent { opacity: .55; }
+  .card h3 { margin: 0; font-size: 17px; display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; align-items: baseline; }
+  .card .meta { font-size: 14px; color: var(--muted); margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; align-self: flex-start; }
+  .seg button { border: 0; background: transparent; padding: 6px 12px; font-size: 14px; min-height: 34px; }
+  .seg button[aria-pressed="true"] { background: var(--green-fill); color: var(--on-fill); }
+  .card textarea { width: 100%; min-height: 150px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 10px; line-height: 1.6; resize: vertical; }
+  .sender { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .sender label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
+  .sender input { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); min-height: 40px; }
+
+  .foot { font-size: 13px; color: var(--muted); }
+  #toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 14px; z-index: 20; max-width: calc(100vw - 32px); }
+  .fallback { display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); border-radius: 14px; padding: 14px; }
+  .fallback textarea { width: 100%; min-height: 140px; font-family: var(--mono); font-size: 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 8px; }
+  @media (max-width: 560px) { .step { padding: 18px; } }
+  @media (prefers-reduced-motion: no-preference) { .slot, .btn { transition: background .15s, border-color .15s, filter .15s; } }
+  .cases { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .case { text-align: left; border: 2px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 16px; padding: 16px; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+  .case b { font-size: 19px; } .case span { color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .case[aria-pressed="true"] { border-color: var(--green-fill); background: var(--green-soft); }
+  .steps-bar { position: sticky; top: 0; z-index: 10; background: var(--bg); padding: 10px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .steps-bar > span { border: 2px solid var(--line); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 15px; color: var(--muted); background: var(--surface); }
+  .steps-bar > span.now { border-color: var(--green-fill); background: var(--green-fill); color: var(--on-fill); }
+  .steps-bar > span.did { color: var(--green); border-color: var(--green-fill); }
+  .steps-bar .btn { margin-left: auto; }
+  .task { border: 3px solid var(--green-fill); border-radius: 18px; background: var(--surface); padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .task h2 { margin: 0; font-size: 22px; } .task p { margin: 0; line-height: 1.7; }
+  .task .q { font-size: 22px; font-weight: 900; }
+  .task .term { font-size: 14px; color: var(--muted); }
+  .task .ans { background: var(--green-soft); border-radius: 12px; padding: 12px 14px; font-size: 22px; font-weight: 900; }
+  [hidden] { display: none !important; }
+  .task, .step { scroll-margin-top: 150px; }
+  #chips { scroll-margin-top: 165px; }
+  #quest { flex-basis: 100%; border: 3px solid var(--green-fill); background: var(--surface); border-radius: 14px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 16px; }
+  #quest b.q { flex-basis: 100%; }
+  #quest .how { color: var(--muted); }
+  #quest .btn { margin-left: 0; }
+  #quest .ans { background: var(--green-soft); border-radius: 10px; padding: 6px 12px; font-weight: 900; font-size: 18px; }
+  .task .btn { font-size: 18px; }
+  html.big #s1, html.big #s2 { display: none; }
+  html.big body { zoom: 1.55; }
+  .task .guess { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 700; }
+  .task .guess span { border: 2px solid var(--line); border-radius: 999px; padding: 4px 14px; }
+  tr.sum td { font-weight: 900; background: var(--green-soft); }
+  #quest.done .q, #quest.done .how, #quest.done #btnAnswer, #quest.done #btnToAr { display: none; }
+  #bankBox { scroll-margin-top: 165px; }
+  html.big .sender, html.big #s4 .st-head p { display: none; }
+  .mode { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--surface); }
+  .mode button { font: inherit; font-size: 14px; font-weight: 700; padding: 6px 14px; border: 0; background: transparent; color: var(--muted); cursor: pointer; min-height: 34px; }
+  .mode button[aria-pressed="true"] { background: var(--green-fill); color: var(--on-fill); }
+  html.normal #cases { display: none; }
+  html.normal .fake, html.normal #btnBig, html.normal #task, html.normal #quest { display: none !important; }
+  .fake { font-size: 13px; font-weight: 700; color: var(--amber); background: var(--amber-soft); border-radius: 999px; padding: 4px 10px; }
+  html.big .top, html.big header, html.big #s1 .slots, html.big #s1 .foot, html.big #s2 .params, html.big #s2 .rule-note, html.big #btnExport, html.big > body .wrap > p.foot { display: none; }
+  html.big table { min-width: 0 !important; }
+  html.big #s3 table th:nth-child(3), html.big #s3 table td:nth-child(3), html.big #s3 table th:nth-child(6), html.big #s3 table td:nth-child(6) { display: none; }
+  html.big #bankBox table th:nth-child(3), html.big #bankBox table td:nth-child(3) { display: table-cell; }
+  html.big .steps-bar { padding: 4px 0; }
+  html.big .steps-bar:has(#quest:not([hidden])) > span { display: none; }
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="logo"><i></i></div><div class="brand">帳帳好 AllSet</div>
+    <div class="mode" role="group" aria-label="模式"><button type="button" data-mode="demo" aria-pressed="true">示範模式</button><button type="button" data-mode="normal" aria-pressed="false">正常模式</button></div>
+    <span class="badge" id="srcBadge">尚未載入資料</span>
+  </div>
+
+  <header>
+    <h1>把四份對不起來的帳，一次對完</h1>
+    <p class="lead">上傳蝦皮訂單、蝦皮進帳、電子發票、銀行入帳四份檔案，系統用訂單編號逐筆比對，列出少撥、漏開、重複和對不上的入帳。</p>
+    <span class="privacy">檔案只在你的瀏覽器裡處理，不會傳到任何伺服器</span>
+  </header>
+
+  <nav class="steps-bar" aria-label="操作步驟"><span id="sb1" class="now">① 選一家店</span><span id="sb2">② 開始對帳</span><span id="sb3">③ 找出答案</span><em class="fake">虛構的模擬資料</em><button class="btn small ghost" id="btnBig" type="button" aria-pressed="false">投影大字模式</button><button class="btn small ghost" id="btnReset" type="button" style="margin-left:0">重來</button><div id="quest" hidden></div></nav>
+  <section class="cases" id="cases" aria-label="選一個案例"></section>
+  <section class="task" id="task" hidden></section>
+
+  <section class="step" id="s1">
+    <div class="st-head">
+      <div class="num">1</div>
+      <div class="grow"><h2>上傳檔案</h2><p>支援 CSV、Excel（.xlsx）。常見的欄位名稱會自動認出，認錯了可以手動改。</p></div>
+      <div class="row"><button class="btn ghost" id="btnClear">清除全部</button></div>
+    </div>
+    <div class="slots" id="slots"></div>
+    <p class="foot">模擬資料的欄位參考蝦皮賣家中心公開說明整理，是簡化版，不是實際匯出檔。電子發票需有訂單編號（可放在備註欄）才能和訂單配對。</p>
+  </section>
+
+  <section class="step" id="s2">
+    <div class="st-head">
+      <div class="num">2</div>
+      <div class="grow"><h2>確認比對規則</h2><p>5% 和 2% 是示範用的假設費率，實際費率依平台公告、商品和活動而不同，請自行調整。</p></div>
+    </div>
+    <div class="params">
+      <label for="pFee">成交手續費率（%）<input id="pFee" type="number" step="0.1" min="0" value="5"></label>
+      <label for="pPay">金流與系統處理費率（%）<input id="pPay" type="number" step="0.1" min="0" value="2"></label>
+      <label for="pTol">容許誤差（元）<input id="pTol" type="number" step="1" min="0" value="1"></label>
+      <label for="pGrace">超過幾天未撥款算異常<input id="pGrace" type="number" step="1" min="0" value="10"></label>
+      <label for="pBase">基準日<input id="pBase" type="date"></label>
+    </div>
+    <p class="rule-note">預期撥款 = 訂單金額 − 成交手續費 − 金流與系統處理費 − 活動服務費（取自進帳檔）。實際撥款和預期差超過容許誤差，就列為異常。</p>
+    <div class="row"><button class="btn" id="btnRun" disabled>開始對帳</button><span class="foot" id="runHint">請先選一家店，或上傳前四份檔案。</span></div>
+  </section>
+
+  <section class="step" id="s3" hidden>
+    <div class="st-head">
+      <div class="num">3</div>
+      <div class="grow"><h2>對帳結果</h2><p id="resSub"></p></div>
+      <button class="btn ghost" id="btnExport">匯出異常清單（CSV）</button>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="chips" id="chips" role="group" aria-label="依異常類型篩選"></div>
+    <div class="tablewrap"><table><thead><tr><th>類型</th><th>訂單／單號</th><th>日期</th><th class="num-c">涉及金額</th><th>說明與建議</th><th>處理</th></tr></thead><tbody id="excBody"></tbody></table></div>
+    <details class="bank" id="bankBox"><summary>銀行入帳核對（逐日）</summary>
+      <div class="tablewrap" style="margin-top:8px"><table style="min-width:560px"><thead><tr><th>撥款日</th><th class="num-c">進帳檔合計</th><th class="num-c">銀行入帳</th><th class="num-c">差額</th><th>結果</th></tr></thead><tbody id="bankBody"></tbody></table></div>
+    </details>
+    <div id="fallbackBox"></div>
+  </section>
+
+  <section class="step" id="s4" hidden>
+    <div class="st-head">
+      <div class="num">4</div>
+      <div class="grow"><h2>催收訊息草稿</h2><p>依逾期天數建議語氣，可切換、可修改。訊息由模板產生，寄出前請人工確認。</p></div>
+    </div>
+    <div class="sender">
+      <label for="sName">署名<input id="sName" type="text" value="帳帳好示範商家 財務"></label>
+      <label for="sPay">匯款資訊<input id="sPay" type="text" value="示範銀行 000-0000000000（虛構）"></label>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <p class="foot">目前版本：比對規則為固定公式，催收訊息為模板，沒有使用 AI 模型。所有畫面上的模擬資料皆為虛構。</p>
+</div>
+<div id="toast" hidden></div>
+
+<script>
+// 帳帳好 AllSet：模擬資料產生器（固定亂數種子，每次結果相同）
+// 欄位名稱參考蝦皮賣家中心「訂單成立報表」「我的進帳」的公開說明，屬於簡化版，非實際匯出檔。
+// 四個賣家案例的設定：改哪幾筆出錯，就寫在這裡；答案由對帳程式算，不手寫
+const BASE_AR = [
+  ['山嵐咖啡', 'AR-1101', 12600, '2026-11-05', 12600, '陳小姐'],
+  ['禾木家居', 'AR-1102', 38400, '2026-11-14', 0, '林先生'],
+  ['好日子選物', 'AR-1103', 5400, '2026-11-12', 5400, '王小姐'],
+  ['光點文具', 'AR-1104', 21800, '2026-11-01', 0, '張先生'],
+  ['青禾農產', 'AR-1105', 9600, '2026-10-10', 0, '黃小姐'],
+  ['木作小舖', 'AR-1106', 16000, '2026-11-07', 6000, '李先生'],
+  ['晴空寵物', 'AR-1107', 7200, '2026-11-30', 0, '周小姐'],
+  ['森活園藝', 'AR-1108', 14500, '2026-12-05', 0, '吳先生']
+];
+const CASES = {
+  a: { seed: 20261119, amounts: [299, 450, 680, 1280, 1890, 520, 799, 2390, 360, 940, 1450, 1180, 249, 3200, 870, 615],
+    REFUND: [17, 41], CREDITED: [41], CANCEL: [8], NO_INVOICE: [9, 27], INV_AMT: [36], FEE_DIFF: { 12: 40, 30: 80, 44: 126 }, UNPAID: [5, 23, 33, 49], DUP: [20], shortIdx: 9, shortAmt: 250, ar: BASE_AR },
+  b: { seed: 20261201, amounts: [390, 490, 590, 690, 790, 990, 1290, 1490, 1990],
+    REFUND: [3, 7, 14, 21, 26, 32, 38, 45], CREDITED: [7, 32, 45], CANCEL: [11], NO_INVOICE: [18], INV_AMT: [], FEE_DIFF: {}, UNPAID: [29], DUP: [], shortIdx: 0, shortAmt: 0, ar: BASE_AR.filter((r, i) => [0, 2, 6].includes(i)) },
+  c: { seed: 20261202, amounts: [1200, 1800, 2400, 3600, 4800, 6400],
+    REFUND: [], CREDITED: [], CANCEL: [15], NO_INVOICE: [], INV_AMT: [22], FEE_DIFF: {}, UNPAID: [], DUP: [], shortIdx: 0, shortAmt: 0, ar: [
+      ['晨光事務所', 'AR-2101', 26800, '2026-09-28', 0, '陳小姐'], ['大樹補習班', 'AR-2102', 18400, '2026-10-30', 0, '林先生'],
+      ['雲朵設計', 'AR-2103', 9200, '2026-11-13', 0, '王小姐'], ['海線物流', 'AR-2104', 42000, '2026-11-02', 20000, '張先生'],
+      ['樂活診所', 'AR-2105', 13500, '2026-11-08', 13500, '黃小姐'], ['青山民宿', 'AR-2106', 7600, '2026-12-01', 0, '李先生']] },
+  d: { seed: 20261203, amounts: [480, 650, 880, 1080, 1350, 1680, 2200],
+    REFUND: [], CREDITED: [], CANCEL: [6], NO_INVOICE: [], INV_AMT: [], FEE_DIFF: {}, UNPAID: [], DUP: [25], shortIdx: 7, shortAmt: 1350, ar: BASE_AR.filter((r, i) => [0, 2, 6].includes(i)) },
+  // 平常的一個月：沒有放任何錯，核對結果應該是 0 個異常
+  e: { seed: 20261204, amounts: [350, 480, 650, 890, 1280, 1650, 2100],
+    REFUND: [], CREDITED: [], CANCEL: [], NO_INVOICE: [], INV_AMT: [], FEE_DIFF: {}, UNPAID: [], DUP: [], shortIdx: 0, shortAmt: 0, ar: BASE_AR.filter((r, i) => [0, 2, 6].includes(i)) }
+};
+function makeMock(key) {
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const C = CASES[key || 'a'];
+  const rnd = mulberry32(C.seed);
+  const pad = n => String(n).padStart(2, '0');
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); };
+  const roc = iso => (Number(iso.slice(0, 4)) - 1911) + '/' + iso.slice(5, 7) + '/' + iso.slice(8, 10);
+  const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const used = new Set();
+  const FEE = 0.05, PAY = 0.02;
+  const amounts = C.amounts;
+  const buyers = ['mei_0328', 'chen.home', 'lulu_shop', 'a0912xx', 'kevin_w', 'yoyo2020', 'amy.tw', 'tom_lin', 'sunny99', 'ning_ning'];
+  const { REFUND, CANCEL, NO_INVOICE, INV_AMT, FEE_DIFF, UNPAID, DUP, CREDITED } = C;
+  const orders = [], payouts = [], invoices = [];
+  let invSeq = 31580200;
+  for (let i = 0; i < 60; i++) {
+    const date = addDays('2026-10-22', Math.floor(i / 60 * 21));
+    let id; do { id = '26' + date.slice(5, 7) + date.slice(8, 10) + Array.from({ length: 5 }, () => ALPHA[Math.floor(rnd() * ALPHA.length)]).join(''); } while (used.has(id)); used.add(id);
+    const amount = amounts[Math.floor(rnd() * amounts.length)];
+    const buyer = buyers[Math.floor(rnd() * buyers.length)];
+    const status = REFUND.includes(i) ? '退款' : CANCEL.includes(i) ? '已取消' : '已完成';
+    orders.push([id, date + ' ' + pad(9 + (i * 7) % 12) + ':' + pad((i * 13) % 60), buyer, amount, status]);
+    if (status === '已完成' && !UNPAID.includes(i) && date <= '2026-11-08') {
+      const act = i % 6 === 0 ? Math.round(amount * 0.03) : 0;
+      const f1 = Math.round(amount * FEE) + (FEE_DIFF[i] || 0), f2 = Math.round(amount * PAY);
+      const net = amount - f1 - f2 - act, pdate = addDays(date, 7);
+      payouts.push([id, pdate, amount, f1, f2, act, net]);
+      if (DUP.includes(i)) payouts.push([id, addDays(pdate, 1), amount, f1, f2, act, net]);
+    }
+    if (status !== '已取消' && !NO_INVOICE.includes(i)) {
+      const inv = 'AB' + (invSeq++);
+      invoices.push([inv, date, id, INV_AMT.includes(i) ? amount - 100 : amount, status === '退款' && CREDITED.includes(i) ? '折讓' : '開立']);
+    }
+  }
+  const byDate = {};
+  payouts.forEach(p => { byDate[p[1]] = (byDate[p[1]] || 0) + p[6]; });
+  const dates = Object.keys(byDate).sort();
+  const shortDate = dates[C.shortIdx];
+  const bank = [];
+  let bal = 482310;
+  dates.forEach((d, k) => {
+    let amt = byDate[d] - (d === shortDate ? C.shortAmt : 0);
+    bal += amt; bank.push([roc(d), '蝦皮購物撥款', amt, bal]);
+    C.ar.filter(r => r[4] === r[2]).forEach((r, j) => { if (k === 3 + j * 5) { bal += r[2]; bank.push([roc(d), '匯款 ' + r[0], r[2], bal]); } });
+  });
+  const ar = C.ar;
+  return {
+    baseDate: '2026-11-19',
+    files: {
+      orders: { name: '蝦皮_訂單成立報表_模擬.csv', head: ['訂單編號', '訂單成立日期', '買家帳號', '訂單金額', '訂單狀態'], rows: orders },
+      payouts: { name: '蝦皮_我的進帳_模擬.csv', head: ['訂單編號', '撥款日期', '訂單金額', '成交手續費', '金流與系統處理費', '活動服務費', '撥款金額'], rows: payouts },
+      invoices: { name: '電子發票_模擬.csv', head: ['發票號碼', '開立日期', '備註', '含稅金額', '發票狀態'], rows: invoices },
+      bank: { name: '銀行入帳明細_模擬.csv', head: ['交易日期', '摘要', '存入金額', '餘額'], rows: bank },
+      ar: { name: '官網月結應收_模擬.csv', head: ['客戶名稱', '應收單號', '應收金額', '到期日', '已收金額', '聯絡人'], rows: ar }
+    }
+  };
+}
+function mockToCSV(f) {
+  const q = v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  return [f.head].concat(f.rows).map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+}
+
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const money = n => (n < 0 ? '−' : '') + 'NT$ ' + Math.round(Math.abs(n)).toLocaleString('en-US');
+const nz = s => String(s == null ? '' : s).toLowerCase().replace(/[\s　()（）\[\]【】_\-:：\/*]/g, '');
+
+const KINDS = {
+  orders: { title: '蝦皮｜訂單成立報表', req: true, hint: '訂單編號、成立日期、金額、狀態', fields: [
+    { k: 'id', label: '訂單編號', req: true, syn: ['訂單編號', '訂單號碼', '訂單號', 'orderid', 'ordersn', '訂單序號'] },
+    { k: 'date', label: '成立日期', req: true, syn: ['訂單成立日期', '訂單成立時間', '成立日期', '訂單日期', '下單時間', '下單日期'] },
+    { k: 'amount', label: '訂單金額', req: true, syn: ['訂單金額', '訂單總額', '訂單總金額', '商品總價', '買家實付', '買家支付金額', '銷售金額', '實付金額', '總金額', '金額'] },
+    { k: 'status', label: '訂單狀態', syn: ['訂單狀態', '狀態', '訂單處理狀態'] }] },
+  payouts: { title: '蝦皮｜我的進帳', req: true, hint: '撥款日期、扣費明細、撥款金額', fields: [
+    { k: 'id', label: '訂單編號', req: true, syn: ['訂單編號', '訂單號碼', '訂單號', 'orderid', 'ordersn'] },
+    { k: 'date', label: '撥款日期', req: true, syn: ['撥款日期', '進帳日期', '撥款日', '實際撥款日期', '入帳日期'] },
+    { k: 'net', label: '撥款金額', req: true, syn: ['撥款金額', '實際撥款金額', '進帳金額', '撥款淨額', '已撥款金額', '撥款淨額', '淨額'] },
+    { k: 'fee', label: '成交手續費', syn: ['成交手續費', '平台手續費', '手續費'] },
+    { k: 'pay', label: '金流與系統處理費', syn: ['金流與系統處理費', '金流服務費', '金流處理費', '系統處理費', '金流費'] },
+    { k: 'act', label: '活動服務費', syn: ['活動服務費', '活動費', '行銷活動服務費'] }] },
+  invoices: { title: '電子發票明細', req: true, hint: '發票號碼、金額、狀態，備註放訂單編號', fields: [
+    { k: 'no', label: '發票號碼', req: true, syn: ['發票號碼', '發票號', '發票編號', '發票字軌號碼', 'invoice'] },
+    { k: 'id', label: '訂單編號', req: true, syn: ['訂單編號', '訂單號碼', '訂單號', '備註', '發票備註', '備考'] },
+    { k: 'amount', label: '含稅金額', req: true, syn: ['含稅金額', '發票金額', '含稅總額', '銷售額含稅', '總計', '合計', '總金額', '金額'] },
+    { k: 'status', label: '發票狀態', syn: ['發票狀態', '作廢註記', '發票處理狀態', '狀態'] },
+    { k: 'date', label: '開立日期', syn: ['開立日期', '發票日期', '開票日期', '日期'] }] },
+  bank: { title: '銀行入帳明細', req: true, hint: '交易日期（支援民國年）、摘要、存入金額', fields: [
+    { k: 'date', label: '交易日期', req: true, syn: ['交易日期', '入帳日期', '帳務日期', '交易日', '日期'] },
+    { k: 'amount', label: '存入金額', req: true, syn: ['存入金額', '入帳金額', '貸方金額', '收入金額', '存款金額', '存入', '金額'] },
+    { k: 'memo', label: '摘要', syn: ['摘要', '交易摘要', '備註', '說明', '附言'] }] },
+  ar: { title: '官網月結應收（選填）', req: false, hint: '客戶、金額、到期日、已收金額', fields: [
+    { k: 'cust', label: '客戶', req: true, syn: ['客戶名稱', '客戶', '公司名稱', '買方'] },
+    { k: 'no', label: '應收單號', syn: ['應收單號', '帳單編號', '單號', '訂單編號'] },
+    { k: 'amount', label: '應收金額', req: true, syn: ['應收金額', '帳款金額', '請款金額', '金額'] },
+    { k: 'due', label: '到期日', req: true, syn: ['到期日', '付款期限', '帳期到期日', '應付日期'] },
+    { k: 'paid', label: '已收金額', syn: ['已收金額', '已收款', '已付款金額', '已收'] }] }
+};
+const ORDER = ['orders', 'payouts', 'invoices', 'bank', 'ar'];
+const store = {};            // kind -> {name, table[], headerRow, headers[], map{}}
+let MOCK = null, results = null, filter = '全部', caseKey = null;
+const MOCKS = {};
+const handled = new Set(), sent = new Set(), tones = {};
+
+/* ---------- 讀檔 ---------- */
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (c !== '\r') cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== ''));
+}
+async function readTable(file) {
+  const buf = await file.arrayBuffer();
+  if (/\.xlsx?$/i.test(file.name)) {
+    if (!window.XLSX) throw new Error('Excel 讀取元件尚未載入，請改用 CSV 或稍後再試');
+    const wb = XLSX.read(buf, { type: 'array' });
+    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }).filter(r => r.some(x => String(x).trim() !== ''));
+  }
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder('big5').decode(buf); }
+  return parseCSV(text.replace(/^﻿/, ''));
+}
+function autoMap(kind, headers) {
+  const used = new Set(), map = {};
+  const H = headers.map(nz);
+  KINDS[kind].fields.forEach(f => {
+    const syn = f.syn.map(nz);
+    let idx = -1;
+    for (const s of syn) { idx = H.findIndex((h, i) => h === s && !used.has(i)); if (idx >= 0) break; }
+    if (idx < 0) for (const s of syn) { if (s.length < 3) continue; idx = H.findIndex((h, i) => h && !used.has(i) && (h.includes(s))); if (idx >= 0) break; }
+    if (idx >= 0) { used.add(idx); map[f.k] = idx; }
+  });
+  return map;
+}
+async function ingest(kind, file) {
+  try {
+    const table = await readTable(file);
+    if (table.length < 2) throw new Error('檔案裡沒有資料列');
+    let best = 0, bestN = -1;
+    for (let i = 0; i < Math.min(10, table.length - 1); i++) { const n = Object.keys(autoMap(kind, table[i])).length; if (n > bestN) { bestN = n; best = i; } }
+    const headers = table[best].map(x => String(x).trim());
+    store[kind] = { name: file.name, table, headerRow: best, headers, map: autoMap(kind, headers), count: table.length - best - 1 };
+    const miss = KINDS[kind].fields.filter(f => f.req && store[kind].map[f.k] == null);
+    store[kind].error = miss.length ? '找不到欄位：' + miss.map(f => f.label).join('、') + '，請在下方手動指定' : '';
+  } catch (e) {
+    store[kind] = { name: file.name, error: '讀取失敗：' + e.message, count: 0, headers: [], map: {}, table: [] };
+  }
+  afterChange();
+}
+
+/* ---------- 欄位轉換 ---------- */
+function toDate(v) {
+  if (v == null || v === '') return '';
+  if (typeof v === 'number' && v > 20000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.toISOString().slice(0, 10); }
+  const s = String(v).trim();
+  let m = s.match(/(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/);
+  if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  m = s.match(/^(\d{2,3})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/);
+  if (m && Number(m[1]) < 200) return (Number(m[1]) + 1911) + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  return '';
+}
+const toNum = v => { if (typeof v === 'number') return v; const s = String(v == null ? '' : v).replace(/[^\d.\-]/g, ''); return s === '' ? NaN : Number(s); };
+const toId = v => String(v == null ? '' : v).trim().toUpperCase();
+function records(kind) {
+  const f = store[kind]; if (!f || !f.table.length) return [];
+  const g = (r, k) => f.map[k] == null ? '' : r[f.map[k]];
+  return f.table.slice(f.headerRow + 1).map(r => {
+    const o = {};
+    KINDS[kind].fields.forEach(fd => {
+      const raw = g(r, fd.k);
+      if (['date', 'due'].includes(fd.k)) o[fd.k] = toDate(raw);
+      else if (['amount', 'net', 'fee', 'pay', 'act', 'paid'].includes(fd.k)) o[fd.k] = toNum(raw);
+      else if (fd.k === 'id') o[fd.k] = toId(raw);
+      else o[fd.k] = String(raw == null ? '' : raw).trim();
+    });
+    return o;
+  });
+}
+const dayDiff = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+
+/* ---------- 對帳 ---------- */
+const TYPE = {
+  '少撥／多撥': 'amber', '未撥款': 'red', '重複撥款': 'red', '漏開發票': 'blue', '發票金額不符': 'blue',
+  '退款未折讓': 'violet', '銀行入帳差異': 'amber', '進帳無對應訂單': 'violet', '發票無對應訂單': 'violet'
+};
+function reconcile(P) {
+  const O = records('orders'), PY = records('payouts'), IV = records('invoices'), BK = records('bank');
+  const group = (arr, key) => { const m = new Map(); arr.forEach(x => { if (!x[key]) return; if (!m.has(x[key])) m.set(x[key], []); m.get(x[key]).push(x); }); return m; };
+  const pBy = group(PY, 'id'), iBy = group(IV, 'id');
+  const orderIds = new Set(O.map(o => o.id));
+  const exc = [], seen = new Set();
+  const add = (type, id, date, amount, detail) => exc.push({ key: type + '|' + id + '|' + exc.length, type, id, date, amount, detail });
+  let ok = 0, pending = 0, total = 0;
+  const feeRate = P.fee / 100, payRate = P.pay / 100;
+  O.forEach(o => {
+    if (!o.id || seen.has(o.id) || isNaN(o.amount)) return; seen.add(o.id); total++;
+    const st = /退/.test(o.status) ? '退款' : /取消|不成立/.test(o.status) ? '已取消' : '已完成';
+    const pays = pBy.get(o.id) || [], invs = iBy.get(o.id) || [];
+    const stat = i => /作廢/.test(i.status) ? '作廢' : /折讓/.test(i.status) ? '折讓' : '開立';
+    const live = invs.find(i => stat(i) === '開立');
+    let bad = 0;
+    if (st === '已完成') {
+      if (!pays.length) {
+        const age = dayDiff(o.date, P.base);
+        if (age > P.grace) { bad++; add('未撥款', o.id, o.date, o.amount * (1 - feeRate - payRate), '訂單成立已 ' + age + ' 天，進帳檔沒有這筆。建議到賣家中心查撥款狀態，必要時聯絡客服'); }
+        else { pending++; bad++; }
+      } else {
+        const p = pays[0], act = isNaN(p.act) ? 0 : p.act;
+        const expect = o.amount - Math.round(o.amount * feeRate) - Math.round(o.amount * payRate) - act;
+        const diff = p.net - expect;
+        if (Math.abs(diff) > P.tol) {
+          bad++;
+          let why = '訂單 ' + money(o.amount) + '：' + (diff < 0 ? '實收少 ' : '實收多 ') + money(Math.abs(diff));
+          const exFee = Math.round(o.amount * feeRate);
+          if (!isNaN(p.fee) && Math.abs(p.fee - exFee) > P.tol) why += '。手續費扣了 ' + money(p.fee) + '，應扣 ' + money(exFee);
+          else why += '（應收 ' + money(expect) + '，實收 ' + money(p.net) + '）';
+          add('少撥／多撥', o.id, p.date, Math.abs(diff), why + '。建議向平台索取明細');
+        }
+        if (pays.length > 1) { bad++; add('重複撥款', o.id, pays[1].date, pays.slice(1).reduce((s, x) => s + x.net, 0), '同一訂單進帳 ' + pays.length + ' 次，多收 ' + money(pays.slice(1).reduce((s, x) => s + x.net, 0)) + '。建議確認後通知平台，避免日後被追回'); }
+      }
+      if (!live) { bad++; add('漏開發票', o.id, o.date, o.amount, invs.length ? '只找到已作廢或折讓的發票，訂單仍是完成狀態。建議補開' : '訂單已完成但找不到發票。建議補開'); }
+      else if (Math.abs(live.amount - o.amount) > P.tol) { bad++; add('發票金額不符', o.id, live.date || o.date, Math.abs(live.amount - o.amount), '發票 ' + live.no + ' 為 ' + money(live.amount) + '，訂單為 ' + money(o.amount) + '。建議作廢重開或開折讓'); }
+    } else if (live) { bad++; add('退款未折讓', o.id, o.date, o.amount, '訂單狀態「' + st + '」，發票 ' + live.no + ' 仍是開立。建議開折讓單或作廢'); }
+    if (!bad) ok++;
+  });
+  pBy.forEach((arr, id) => { if (!orderIds.has(id)) add('進帳無對應訂單', id, arr[0].date, arr[0].net, '進帳檔有這筆，訂單報表沒有。可能是期間沒涵蓋，請放寬訂單報表日期'); });
+  iBy.forEach((arr, id) => { if (!orderIds.has(id)) add('發票無對應訂單', id, arr[0].date, arr[0].amount, '發票 ' + arr[0].no + ' 找不到對應訂單。請確認備註欄是否填對'); });
+  /* 銀行逐日 */
+  const hasMemo = store.bank.map.memo != null;
+  const isPlat = b => !hasMemo || /蝦皮|shopee|撥款/i.test(b.memo);
+  const pDay = {}, bDay = {};
+  PY.forEach(p => { if (p.date && !isNaN(p.net)) pDay[p.date] = (pDay[p.date] || 0) + p.net; });
+  BK.forEach(b => { if (b.date && !isNaN(b.amount) && isPlat(b)) bDay[b.date] = (bDay[b.date] || 0) + b.amount; });
+  const days = Array.from(new Set(Object.keys(pDay).concat(Object.keys(bDay)))).sort();
+  const bankRows = days.map(d => { const a = pDay[d] || 0, b = bDay[d] || 0, diff = b - a; return { d, a, b, diff, ok: Math.abs(diff) <= P.tol }; });
+  bankRows.filter(r => !r.ok).forEach(r => add('銀行入帳差異', r.d, r.d, Math.abs(r.diff), r.d + ' 進帳檔合計 ' + money(r.a) + '，銀行入帳 ' + money(r.b) + '，' + (r.diff < 0 ? '銀行少 ' : '銀行多 ') + money(Math.abs(r.diff)) + '。建議查平台撥款單與銀行明細'));
+  return { exc, ok, pending, total, bankRows, P };
+}
+
+/* ---------- 催收 ---------- */
+const TONES = ['親切提醒', '正式通知', '最後通知'];
+function arList(base) {
+  return records('ar').map(r => ({ ...r, left: r.amount - (isNaN(r.paid) ? 0 : r.paid), late: r.due ? dayDiff(r.due, base) : 0 }))
+    .filter(r => r.cust && r.left > 0 && r.late > 0).sort((a, b) => b.late - a.late);
+}
+function draft(r, tone) {
+  const who = $('#sName').value, pay = $('#sPay').value;
+  const base = r.cust + (r.contact ? ' ' : ' ') + '您好，';
+  const ref = (r.no ? '應收單號 ' + r.no + '，' : '') + '未收金額 ' + money(r.left) + '，到期日 ' + r.due;
+  if (tone === '親切提醒') return base + '\n\n提醒您一下，' + ref + '，目前帳上還沒有看到這筆款項，可能是漏了或還在排程。\n\n若已經匯款，麻煩回覆匯款日期與帳號末五碼，我這邊馬上銷帳。\n匯款資訊：' + pay + '\n\n謝謝您！\n' + who;
+  if (tone === '正式通知') return base + '\n\n本公司帳上 ' + ref + '，已逾期 ' + r.late + ' 天尚未收到款項。\n\n請於 3 個工作天內安排匯款，並回覆匯款資料以便核帳；若對帳款有疑問，也請與我們聯絡。\n匯款資訊：' + pay + '\n\n' + who + ' 敬上';
+  return base + '\n\n' + ref + '，已逾期 ' + r.late + ' 天，超過 30 天。\n\n請於 3 個工作天內完成付款，或回覆具體付款日期。若付款上有困難，請直接回覆我們討論。\n匯款資訊：' + pay + '\n\n' + who;
+}
+const defTone = late => late <= 7 ? 0 : late <= 30 ? 1 : 2;
+
+/* ---------- 畫面 ---------- */
+function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
+function renderSlots() {
+  $('#slots').innerHTML = ORDER.map(k => {
+    const K = KINDS[k], f = store[k];
+    const cls = !f ? '' : f.error ? 'err' : 'ok';
+    let state = '<p class="state">尚未上傳，可拖曳檔案到這裡</p>';
+    if (f) state = f.error && !f.count ? '<p class="state bad">' + esc(f.error) + '</p>' : '<p class="state ' + (f.error ? 'bad' : 'good') + '">' + (f.error ? esc(f.error) : '已讀取 ' + f.count + ' 筆') + '</p><p class="hint mono">' + esc(f.name) + '</p>';
+    let map = '';
+    if (f && f.headers.length) {
+      const got = K.fields.filter(x => f.map[x.k] != null).length;
+      map = '<details' + (f.error ? ' open' : '') + '><summary>欄位對應（' + got + '/' + K.fields.length + '）</summary><div class="map">' + K.fields.map(x =>
+        '<span>' + esc(x.label) + (x.req ? '＊' : '') + '</span><select data-kind="' + k + '" data-field="' + x.k + '" aria-label="' + esc(K.title + ' ' + x.label) + '"><option value="">（不使用）</option>' +
+        f.headers.map((h, i) => '<option value="' + i + '"' + (f.map[x.k] === i ? ' selected' : '') + '>' + esc(h || '欄 ' + (i + 1)) + '</option>').join('') + '</select>').join('') + '</div></details>';
+    }
+    return '<div class="slot ' + cls + '" data-slot="' + k + '"><h3>' + esc(K.title) + '<span class="tag">' + (K.req ? '必要' : '選填') + '</span></h3><p class="hint">' + esc(K.hint) + '</p>' + state +
+      '<div class="row"><span class="pick"><button class="btn small ghost" type="button">選擇檔案</button><input type="file" accept=".csv,.xlsx,.xls" data-kind="' + k + '" aria-label="上傳 ' + esc(K.title) + '"></span><button class="btn small ghost" data-sample="' + k + '" type="button">下載範例檔</button></div>' + map + '</div>';
+  }).join('');
+}
+function ready() { return ['orders', 'payouts', 'invoices', 'bank'].every(k => store[k] && !store[k].error && store[k].count); }
+function afterChange() {
+  renderSlots();
+  const r = ready();
+  $('#btnRun').disabled = !r;
+  $('#runHint').textContent = r ? '四份必要檔案都已讀取，可以開始。' : '請先選一家店，或上傳前四份檔案。';
+  if (results) { if (r) run(false); else { results = null; $('#s3').hidden = true; $('#s4').hidden = true; } }
+}
+function params() {
+  return { fee: parseFloat($('#pFee').value) || 0, pay: parseFloat($('#pPay').value) || 0, tol: parseFloat($('#pTol').value) || 0, grace: parseInt($('#pGrace').value, 10) || 0, base: $('#pBase').value || new Date().toISOString().slice(0, 10) };
+}
+function run(scroll) {
+  results = reconcile(params());
+  renderResults(); renderAR();
+  if (scroll) $('#s3').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function renderResults() {
+  const R = results; $('#s3').hidden = false;
+  const real = R.exc.filter(e => true);
+  const openCount = real.filter(e => !handled.has(e.key)).length;
+  $('#resSub').textContent = '基準日 ' + R.P.base + '，共比對 ' + R.total + ' 筆訂單。';
+  $('#tiles').innerHTML =
+    '<div class="tile"><b>' + R.total + '</b><span>訂單總數</span></div>' +
+    '<div class="tile good"><b>' + R.ok + '</b><span>沒發現問題（' + (R.total ? Math.round(R.ok / R.total * 100) : 0) + '%）</span></div>' +
+    '<div class="tile"><b>' + R.pending + '</b><span>等待撥款（未逾期）</span></div>' +
+    '<div class="tile warn"><b>' + openCount + '</b><span>待處理異常（共 ' + real.length + '）</span></div>';
+  const types = ['全部'].concat(Object.keys(TYPE).filter(t => real.some(e => e.type === t)));
+  if (!types.includes(filter)) filter = '全部';
+  $('#chips').innerHTML = types.map(t => '<button class="chip" data-chip="' + esc(t) + '" aria-pressed="' + (t === filter) + '">' + esc(t) + ' ' + (t === '全部' ? real.length : real.filter(e => e.type === t).length) + '</button>').join('');
+  const list = real.filter(e => filter === '全部' || e.type === filter);
+  $('#excBody').innerHTML = list.length ? list.map(e => '<tr class="' + (handled.has(e.key) ? 'done' : '') + '"><td><span class="pill ' + TYPE[e.type] + '">' + esc(e.type) + '</span></td><td class="mono">' + esc(e.id) + '</td><td class="mono">' + esc(e.date) + '</td><td class="num-c">' + money(e.amount) + '</td><td class="what">' + esc(e.detail) + '</td><td><label><input type="checkbox" data-done="' + esc(e.key) + '"' + (handled.has(e.key) ? ' checked' : '') + '> 已處理</label></td></tr>').join('') : (real.length ? '<tr><td colspan="6" class="empty">沒有這類異常</td></tr>' : '<tr><td colspan="6" class="empty">✓ 這次核對沒有發現問題：訂單、撥款、發票、銀行入帳都對得上。</td></tr>');
+  if (caseKey === 'b' && filter === '退款未折讓') $('#excBody').insertAdjacentHTML('afterbegin', '<tr class="sum"><td colspan="6">合計 ' + list.length + ' 筆，金額共 ' + money(list.reduce((s, e) => s + e.amount, 0)) + '</td></tr>');
+  $('#bankBody').innerHTML = R.bankRows.map(r => '<tr><td class="mono">' + r.d + '</td><td class="num-c">' + money(r.a) + '</td><td class="num-c">' + money(r.b) + '</td><td class="num-c">' + (r.ok ? '0' : money(r.diff)) + '</td><td><span class="pill ' + (r.ok ? 'green' : 'amber') + '">' + (r.ok ? '一致' : '不一致') + '</span></td></tr>').join('');
+  $('#bankBox').open = R.bankRows.some(r => !r.ok);
+}
+function renderAR() {
+  const has = store.ar && !store.ar.error && store.ar.count;
+  $('#s4').hidden = !has; if (!has) return;
+  const list = arList(results.P.base);
+  $('#cards').innerHTML = list.length ? list.map(r => {
+    const key = r.cust + '|' + r.no, t = tones[key] != null ? tones[key] : defTone(r.late);
+    return '<div class="card' + (sent.has(key) ? ' sent' : '') + '" data-key="' + esc(key) + '"><h3><span>' + esc(r.cust) + '</span><span class="mono">' + money(r.left) + '</span></h3>' +
+      '<p class="meta">' + esc(r.no || '') + '　到期 ' + esc(r.due) + '　<b>逾期 ' + r.late + ' 天</b>' + (r.paid > 0 ? '　已收 ' + money(r.paid) : '') + '</p>' +
+      '<div class="seg" role="group" aria-label="語氣">' + TONES.map((n, i) => '<button data-tone="' + i + '" aria-pressed="' + (i === t) + '">' + n + '</button>').join('') + '</div>' +
+      '<textarea aria-label="給 ' + esc(r.cust) + ' 的訊息">' + esc(draft(r, TONES[t])) + '</textarea>' +
+      '<div class="row"><button class="btn small" data-copy>複製訊息</button><label><input type="checkbox" data-sent' + (sent.has(key) ? ' checked' : '') + '> 我已寄出</label></div></div>';
+  }).join('') : '<p class="empty">目前沒有逾期未收的客戶。</p>';
+}
+function refreshDrafts() { if (results) renderAR(); }
+
+/* ---------- 檔案輸出 ---------- */
+async function offerFile(name, text) {
+  const data = '﻿' + text;
+  try {
+    const d = await (window.claude && window.claude.use ? window.claude.use('downloads') : null);
+    if (d) { await d.save({ filename: name, data }); toast('已儲存 ' + name); return; }
+  } catch (e) { if (e && e.code === 'declined') return; }
+  if (!window.claude) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv' })); a.download = name; a.click(); return; }
+  $('#fallbackBox').innerHTML = '<div class="fallback"><b>這個環境無法直接下載，請複製下面內容貼到 Excel 或記事本：' + esc(name) + '</b><textarea id="fbText" readonly></textarea><div class="row"><button class="btn small" id="fbCopy">複製全部</button></div></div>';
+  $('#fbText').value = text; $('#s3').hidden = false;
+  $('#fbCopy').onclick = () => copyText(text, $('#fbText'));
+}
+async function copyText(text, el) {
+  try { await navigator.clipboard.writeText(text); toast('已複製'); } catch (e) { if (el) { el.focus(); el.select(); } toast('請按 Ctrl+C 複製'); }
+}
+function excCSV() {
+  const q = v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  return [['類型', '訂單或單號', '日期', '涉及金額', '說明與建議', '已處理']].concat(results.exc.map(e => [e.type, e.id, e.date, Math.round(e.amount), e.detail, handled.has(e.key) ? '是' : '否'])).map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+}
+
+/* ---------- 事件 ---------- */
+function setBadge(real) { const b = $('#srcBadge'); b.textContent = real ? '使用你上傳的資料' : '模擬資料（虛構）'; b.className = 'badge' + (real ? ' real' : ''); }
+// 拖入檔名含「模擬」的範例檔時，基準日固定為模擬資料的日期，結果才會和簡報一致
+function userFile(f) { caseKey = null; renderCases(); renderTask(); const mock = /模擬/.test(f.name); setBadge(!mock); if (mock) $("#pBase").value = "2026-11-19"; }
+const INFO = {
+  a: { name: '飾品蝦皮小店', story: '10/22–11/11 三週、60 筆蝦皮訂單，另有幾個公司客戶月結付款。老闆覺得平台匯來的錢好像變少了。', q: '平台有撥款、但撥得比應收少的訂單裡，哪一筆差最多？差多少？', how: '按下方的「少撥／多撥」篩選鈕，比一比金額。', guess: ['NT$ 40', 'NT$ 126', 'NT$ 500'], more: '下一步：看催收訊息', term: '撥款：平台把賣出的錢匯給你。成交手續費：平台抽成。金流費：刷卡、轉帳這類代收款項的費用。' },
+  b: { name: '大促後的服飾店', story: '大特價之後退貨變多，發票有沒有跟著處理？', q: '訂單已經退款、發票卻還開著（沒折讓、沒作廢）的，合計多少錢？', how: '按下方的「退款未折讓」篩選鈕，看有哪幾張。', guess: ['NT$ 2,580', 'NT$ 6,150', 'NT$ 9,900'], more: '下一步：看沒匯的錢', term: '折讓：退錢時開的扣減單。作廢：整張發票取消。兩個都沒做，帳上會多算營業額。' },
+  c: { name: '辦公用品批發商', story: '客人多半是公司行號，先出貨、月底才付錢。', q: '哪一個客戶欠最久？', how: '按「看催收訊息」，第一張卡片就是欠最久的。', guess: ['晨光事務所', '大樹補習班', '海線物流'], more: '下一步：換語氣', term: '應收帳款：貨出去了、錢還沒收到的帳。逾期：超過說好的付款日。' },
+  d: { name: '食品禮盒店', story: '平台說錢匯了，但老闆對銀行存摺覺得怪怪的。', q: '哪一天銀行收到的錢比平台撥款紀錄少？少多少？', how: '按下方的「銀行入帳差異」篩選鈕。', guess: ['少 250 元', '少 450 元', '少 1,350 元'], more: '下一步：逐日核對', term: '銀行入帳：錢真的進到你戶頭的紀錄，拿它和平台說的撥款金額比。' },
+  e: { name: '居家生活小舖', story: '這個月沒人抱怨，老闆只想確認一下：錢是不是真的都對得上。', q: '這家店有沒有需要處理的問題？', how: '看上方的數字：「待處理異常」是幾個？', guess: ['有 3 個', '有 1 個', '沒有'], more: '下一步：看催收訊息', term: '核對沒問題也是結果：四份紀錄互相對得上，就不用花時間逐筆查。' }
+};
+let normal = false;
+function setMode(n) {
+  normal = n; document.documentElement.classList.toggle('normal', n);
+  if (n) { document.documentElement.classList.remove('big'); $('#btnBig').setAttribute('aria-pressed', 'false'); }
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.mode === 'normal') === n));
+  $('#sb1').textContent = n ? '① 放入資料' : '① 選一家店'; $('#sb2').textContent = n ? '② 對帳' : '② 開始對帳'; $('#sb3').textContent = n ? '③ 看結果' : '③ 找出答案';
+  resetAll();
+}
+function setStep(n) { [1, 2, 3].forEach(i => { $('#sb' + i).className = i < n ? 'did' : i === n ? 'now' : ''; }); }
+function renderCases() {
+  $('#cases').innerHTML = Object.keys(INFO).map(k => '<button type="button" class="case" data-case="' + k + '" aria-pressed="' + (k === caseKey) + '"><b>' + INFO[k].name + '</b><span>' + INFO[k].story + '</span></button>').join('');
+}
+function nextStep() {
+  const go = el => el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (caseKey === 'b') { filter = '未撥款'; renderResults(); go($('#chips')); }
+  else if (caseKey === 'd') { $('#bankBox').open = true; const row = $('#bankBody .amber').closest('tr'); row.style.background = 'var(--amber-soft)'; if (!row.dataset.tag) { row.dataset.tag = 1; row.cells[1].insertAdjacentText('afterbegin', '平台紀錄 '); row.cells[2].insertAdjacentText('afterbegin', '銀行實收 '); row.cells[3].insertAdjacentText('afterbegin', '差額 '); } row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  else go($('#s4'));
+}
+function renderTask() {
+  $('#quest').classList.remove('done');
+  const el = $('#task'), bar = $('#quest'), I = caseKey && INFO[caseKey];
+  el.hidden = !I || !!results; bar.hidden = !I || !results;
+  el.innerHTML = I && !results ? '<h2>任務：' + I.name + '</h2><p>' + I.story + '</p><p class="q">' + I.q + '</p><p class="guess">先猜：' + I.guess.map((g, i) => '<span>' + 'ABC'[i] + '　' + g + '</span>').join('') + '</p><p class="term">' + I.term + '</p><div class="row"><button type="button" class="btn" id="btnGo">開始對帳</button></div>' : '';
+  bar.innerHTML = I && results ? '<b class="q">任務：' + I.q + '</b><span class="how">' + I.how + '</span>' + (caseKey === 'c' ? '<button type="button" class="btn small ghost" id="btnToAr">看催收訊息</button>' : '') + '<button type="button" class="btn small" id="btnAnswer">看答案</button><span id="ansBox" aria-live="polite"></span><button type="button" class="btn small ghost" id="btnMore" hidden>' + I.more + '</button>' : '';
+}
+function answer() {
+  const R = results, of = t => R.exc.filter(e => e.type === t);
+  if (caseKey === 'a') { const e = of('少撥／多撥').sort((x, y) => y.amount - x.amount)[0]; return '訂單 ' + e.id + '，少撥 ' + money(e.amount); }
+  if (caseKey === 'b') return of('退款未折讓').length + ' 張發票該處理，訂單金額合計 ' + money(of('退款未折讓').reduce((s, e) => s + e.amount, 0));
+  if (caseKey === 'c') { const r = arList(R.P.base)[0]; return r.cust + '，逾期 ' + r.late + ' 天、欠 ' + money(r.left) + '，建議語氣：' + TONES[defTone(r.late)]; }
+  if (caseKey === 'e') return R.exc.length ? '有 ' + R.exc.length + ' 個異常' : '沒有異常：' + R.total + ' 筆訂單裡 ' + R.ok + ' 筆都對得上，' + R.pending + ' 筆還在等平台撥款（未逾期）';
+  const e = of('銀行入帳差異')[0]; return e.date + ' 銀行少收 ' + money(e.amount);
+}
+async function loadCase(k) {
+  caseKey = k; const M = MOCKS[k] = MOCKS[k] || makeMock(k);
+  results = null; handled.clear(); sent.clear(); Object.keys(tones).forEach(x => delete tones[x]); filter = '全部';
+  $('#s3').hidden = true; $('#s4').hidden = true; $('#pBase').value = M.baseDate;
+  for (const kind of ORDER) { const f = M.files[kind]; await ingest(kind, new File(['\uFEFF' + mockToCSV(f)], f.name, { type: 'text/csv' })); }
+  setBadge(false); renderCases(); renderTask();
+  if (normal) { run(false); setStep(3); $('#s3').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  setStep(2);
+  $('#task').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+function resetAll() {
+  [['pFee', 5], ['pPay', 2], ['pTol', 1], ['pGrace', 10]].forEach(([id, v]) => { $('#' + id).value = v; });
+  caseKey = null; Object.keys(store).forEach(k => delete store[k]); results = null; handled.clear(); sent.clear(); filter = '全部';
+  $('#s3').hidden = true; $('#s4').hidden = true; $('#srcBadge').textContent = '尚未載入資料'; $('#srcBadge').className = 'badge';
+  afterChange(); renderCases(); renderTask(); setStep(1); window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.matches('input[type=file]')) { const f = t.files[0]; if (f) { userFile(f); ingest(t.dataset.kind, f); } return; }
+  if (t.matches('select[data-kind]')) {
+    const s = store[t.dataset.kind]; s.map[t.dataset.field] = t.value === '' ? undefined : Number(t.value);
+    if (t.value === '') delete s.map[t.dataset.field];
+    const miss = KINDS[t.dataset.kind].fields.filter(f => f.req && s.map[f.k] == null);
+    s.error = miss.length ? '找不到欄位：' + miss.map(f => f.label).join('、') + '，請在下方手動指定' : '';
+    afterChange(); return;
+  }
+  if (t.matches('[data-done]')) { t.checked ? handled.add(t.dataset.done) : handled.delete(t.dataset.done); renderResults(); return; }
+  if (t.matches('[data-sent]')) { const k = t.closest('.card').dataset.key; t.checked ? sent.add(k) : sent.delete(k); t.closest('.card').classList.toggle('sent', t.checked); return; }
+  if (t.closest('.params') && results && ready()) run(false);
+});
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.mode) setMode(t.dataset.mode === 'normal');
+  else if (t.dataset.case) loadCase(t.dataset.case);
+  else if (t.id === 'btnAnswer') { $('#ansBox').innerHTML = '<span class="ans">' + esc(answer()) + '</span>'; $('#quest').classList.add('done'); $('#btnMore').hidden = false; }
+  else if (t.id === 'btnReset') resetAll();
+  else if (t.id === 'btnMore') nextStep();
+  else if (t.id === 'btnBig') { const on = document.documentElement.classList.toggle('big'); t.setAttribute('aria-pressed', on); }
+  else if (t.id === 'btnRunX') {}
+  else if (t.id === 'btnClear') resetAll();
+  else if (t.id === 'btnRun' || t.id === 'btnGo') { run(false); renderTask(); setStep(3); $('#s3').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  else if (t.id === 'btnToAr') $('#s4').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  else if (t.id === 'btnExport') offerFile('帳帳好_異常清單.csv', excCSV());
+  else if (t.dataset.sample) { MOCK = MOCK || makeMock(caseKey || 'a'); const f = MOCK.files[t.dataset.sample]; offerFile(f.name, mockToCSV(f)); }
+  else if (t.dataset.chip) { filter = t.dataset.chip; renderResults(); $('#chips').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  else if (t.dataset.tone != null) { const c = t.closest('.card'); tones[c.dataset.key] = Number(t.dataset.tone); refreshDrafts(); }
+  else if (t.dataset.copy !== undefined) { const ta = t.closest('.card').querySelector('textarea'); copyText(ta.value, ta); }
+});
+['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { const s = e.target.closest && e.target.closest('.slot'); if (s) { e.preventDefault(); s.classList.add('drag'); } }));
+['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => {
+  const s = e.target.closest && e.target.closest('.slot'); if (!s) return;
+  e.preventDefault(); s.classList.remove('drag');
+  if (ev === 'drop' && e.dataTransfer.files[0]) { userFile(e.dataTransfer.files[0]); ingest(s.dataset.slot, e.dataTransfer.files[0]); }
+}));
+document.addEventListener('dragover', e => { if (!e.target.closest || !e.target.closest('.slot')) e.preventDefault(); });
+document.addEventListener('drop', e => { if (!e.target.closest || !e.target.closest('.slot')) e.preventDefault(); });
+['sName', 'sPay'].forEach(id => $('#' + id).addEventListener('input', () => { if (!results) return; document.querySelectorAll('.card').forEach(c => { const key = c.dataset.key; const r = arList(results.P.base).find(x => x.cust + '|' + x.no === key); if (r) { const t = tones[key] != null ? tones[key] : defTone(r.late); c.querySelector('textarea').value = draft(r, TONES[t]); } }); }));
+$('#pBase').value = new Date().toISOString().slice(0, 10);
+renderSlots(); renderCases();
+</script>
+
+</body>
+</html>
