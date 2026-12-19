@@ -181,6 +181,18 @@
   html.big #bankBox table th:nth-child(3), html.big #bankBox table td:nth-child(3) { display: table-cell; }
   html.big .steps-bar { padding: 4px 0; }
   html.big .steps-bar:has(#quest:not([hidden])) > span { display: none; }
+  /* 正常模式：三個步驟是三個分頁 */
+  .pager, #summary { display: none; }
+  html.normal .steps-bar > span { cursor: pointer; }
+  html.normal .pager { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  html.normal .pager .next { margin-left: auto; }
+  html.normal[data-page="3"] #summary { display: flex; }
+  html.normal[data-page="1"] :is(#s3, #s4) { display: none !important; }
+  html.normal[data-page="2"] :is(#s1, #s2, #s4, header) { display: none !important; }
+  html.normal[data-page="3"] :is(#s1, #s2, #s3, header) { display: none !important; }
+  html.normal [data-sample], html.normal .demo-only { display: none !important; }
+  html.normal .st-head .num { display: none; }
+  .placeholder { opacity: .55; }
 </style>
 
 </head>
@@ -198,7 +210,7 @@
     <span class="privacy">檔案只在你的瀏覽器裡處理，不會傳到任何伺服器</span>
   </header>
 
-  <nav class="steps-bar" aria-label="操作步驟"><span id="sb1" class="now">① 選一家店</span><span id="sb2">② 開始對帳</span><span id="sb3">③ 找出答案</span><em class="fake">虛構的模擬資料</em><button class="btn small ghost" id="btnBig" type="button" aria-pressed="false">投影大字模式</button><button class="btn small ghost" id="btnReset" type="button" style="margin-left:0">重來</button><div id="quest" hidden></div></nav>
+  <nav class="steps-bar" aria-label="操作步驟"><span id="sb1" class="now" data-page="1">① 選一家店</span><span id="sb2" data-page="2">② 開始對帳</span><span id="sb3" data-page="3">③ 找出答案</span><em class="fake">虛構的模擬資料</em><button class="btn small ghost" id="btnBig" type="button" aria-pressed="false">投影大字模式</button><button class="btn small ghost" id="btnReset" type="button" style="margin-left:0">重來</button><div id="quest" hidden></div></nav>
   <section class="cases" id="cases" aria-label="選一個案例"></section>
   <section class="task" id="task" hidden></section>
 
@@ -209,13 +221,13 @@
       <div class="row"><button class="btn ghost" id="btnClear">清除全部</button></div>
     </div>
     <div class="slots" id="slots"></div>
-    <p class="foot">模擬資料的欄位參考蝦皮賣家中心公開說明整理，是簡化版，不是實際匯出檔。電子發票需有訂單編號（可放在備註欄）才能和訂單配對。</p>
+    <p class="foot demo-only">模擬資料的欄位參考蝦皮賣家中心公開說明整理，是簡化版，不是實際匯出檔。電子發票需有訂單編號（可放在備註欄）才能和訂單配對。</p>
   </section>
 
   <section class="step" id="s2">
     <div class="st-head">
       <div class="num">2</div>
-      <div class="grow"><h2>確認比對規則</h2><p>5% 和 2% 是示範用的假設費率，實際費率依平台公告、商品和活動而不同，請自行調整。</p></div>
+      <div class="grow"><h2>確認比對規則</h2><p>預設 5% 和 2% 只是假設值，實際費率依平台公告、商品和活動而不同，請自行調整。</p></div>
     </div>
     <div class="params">
       <label for="pFee">成交手續費率（%）<input id="pFee" type="number" step="0.1" min="0" value="5"></label>
@@ -243,6 +255,16 @@
     <div id="fallbackBox"></div>
   </section>
 
+  <section class="step" id="summary">
+    <div class="st-head">
+      <div class="num">3</div>
+      <div class="grow"><h2>結果總結</h2><p id="sumSub"></p></div>
+      <button class="btn ghost" id="btnExport2">匯出異常清單（CSV）</button>
+    </div>
+    <div class="tiles" id="sumTiles"></div>
+    <div class="tablewrap"><table style="min-width:420px"><thead><tr><th>要處理的事</th><th class="num-c">筆數</th><th class="num-c">涉及金額</th></tr></thead><tbody id="sumBody"></tbody></table></div>
+  </section>
+
   <section class="step" id="s4" hidden>
     <div class="st-head">
       <div class="num">4</div>
@@ -255,7 +277,9 @@
     <div class="cards" id="cards"></div>
   </section>
 
-  <p class="foot">目前版本：比對規則為固定公式，催收訊息為模板，沒有使用 AI 模型。所有畫面上的模擬資料皆為虛構。</p>
+  <div class="pager" id="pager"></div>
+
+  <p class="foot">目前版本：比對規則為固定公式，催收訊息為模板，沒有使用 AI 模型。<span class="demo-only">所有畫面上的模擬資料皆為虛構。</span></p>
 </div>
 <div id="toast" hidden></div>
 
@@ -542,7 +566,7 @@ function arList(base) {
     .filter(r => r.cust && r.left > 0 && r.late > 0).sort((a, b) => b.late - a.late);
 }
 function draft(r, tone) {
-  const who = $('#sName').value, pay = $('#sPay').value;
+  const who = $('#sName').value || '（請填署名）', pay = $('#sPay').value || '（請填匯款資訊）';
   const base = r.cust + (r.contact ? ' ' : ' ') + '您好，';
   const ref = (r.no ? '應收單號 ' + r.no + '，' : '') + '未收金額 ' + money(r.left) + '，到期日 ' + r.due;
   if (tone === '親切提醒') return base + '\n\n提醒您一下，' + ref + '，目前帳上還沒有看到這筆款項，可能是漏了或還在排程。\n\n若已經匯款，麻煩回覆匯款日期與帳號末五碼，我這邊馬上銷帳。\n匯款資訊：' + pay + '\n\n謝謝您！\n' + who;
@@ -575,8 +599,9 @@ function afterChange() {
   renderSlots();
   const r = ready();
   $('#btnRun').disabled = !r;
-  $('#runHint').textContent = r ? '四份必要檔案都已讀取，可以開始。' : '請先選一家店，或上傳前四份檔案。';
+  $('#runHint').textContent = r ? '四份必要檔案都已讀取，可以開始。' : (normal ? '請先上傳前四份檔案。' : '請先選一家店，或上傳前四份檔案。');
   if (results) { if (r) run(false); else { results = null; $('#s3').hidden = true; $('#s4').hidden = true; } }
+  refreshNormal();
 }
 function params() {
   return { fee: parseFloat($('#pFee').value) || 0, pay: parseFloat($('#pPay').value) || 0, tol: parseFloat($('#pTol').value) || 0, grace: parseInt($('#pGrace').value, 10) || 0, base: $('#pBase').value || new Date().toISOString().slice(0, 10) };
@@ -607,7 +632,7 @@ function renderResults() {
 }
 function renderAR() {
   const has = store.ar && !store.ar.error && store.ar.count;
-  $('#s4').hidden = !has; if (!has) return;
+  $('#s4').hidden = !has && !normal; if (!has) { $('#cards').innerHTML = normal ? '<p class="empty">這次沒有放月結應收檔，所以沒有催收名單。</p>' : ''; return; }
   const list = arList(results.P.base);
   $('#cards').innerHTML = list.length ? list.map(r => {
     const key = r.cust + '|' + r.no, t = tones[key] != null ? tones[key] : defTone(r.late);
@@ -657,7 +682,44 @@ function setMode(n) {
   if (n) { document.documentElement.classList.remove('big'); $('#btnBig').setAttribute('aria-pressed', 'false'); }
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.mode === 'normal') === n));
   $('#sb1').textContent = n ? '① 放入資料' : '① 選一家店'; $('#sb2').textContent = n ? '② 對帳' : '② 開始對帳'; $('#sb3').textContent = n ? '③ 看結果' : '③ 找出答案';
+  $('#sName').value = n ? '' : SAMPLE_SENDER.sName; $('#sPay').value = n ? '' : SAMPLE_SENDER.sPay;
+  $('#sName').placeholder = n ? '你的店名或姓名' : ''; $('#sPay').placeholder = n ? '銀行、帳號' : '';
+  if (!n) { delete document.documentElement.dataset.page; $('#btnExport').disabled = false; }
   resetAll();
+}
+let page = 1;
+const SAMPLE_SENDER = { sName: $('#sName').value, sPay: $('#sPay').value };
+function showPage(n) {
+  page = n; document.documentElement.dataset.page = n; setStep(n); refreshNormal(); window.scrollTo(0, 0);
+}
+// 正常模式：第 2、3 頁在還沒有資料時也看得到版面
+function refreshNormal() {
+  if (!normal) return;
+  const R = results;
+  if (R) { renderResults(); renderAR(); } else {
+    $('#s3').hidden = false; $('#s4').hidden = false; $('#bankBox').open = false;
+    $('#resSub').textContent = '放入四份檔案並按「開始對帳」後，結果會出現在這裡。';
+    $('#tiles').innerHTML = ['訂單總數', '沒發現問題', '等待撥款（未逾期）', '待處理異常'].map(t => '<div class="tile placeholder"><b>—</b><span>' + t + '</span></div>').join('');
+    $('#chips').innerHTML = ['全部'].concat(Object.keys(TYPE)).map(t => '<button class="chip placeholder" disabled>' + esc(t) + '</button>').join('');
+    $('#excBody').innerHTML = '<tr><td colspan="6" class="empty">還沒有資料。對不上的訂單會逐筆列在這裡，附上原因和建議做法。</td></tr>';
+    $('#bankBody').innerHTML = '<tr><td colspan="5" class="empty">還沒有資料</td></tr>';
+    $('#cards').innerHTML = '<p class="empty">放入月結應收檔並對帳後，逾期客戶和催收訊息草稿會出現在這裡。</p>';
+  }
+  $('#btnExport').disabled = $('#btnExport2').disabled = !R;
+  renderSummary();
+  $('#pager').innerHTML = (page > 1 ? '<button type="button" class="btn ghost" data-page="' + (page - 1) + '">← 上一步</button>' : '') +
+    (page < 3 ? '<button type="button" class="btn next" data-page="' + (page + 1) + '">下一步：' + ['', '看對帳', '看結果'][page] + ' →</button>' : '');
+}
+function renderSummary() {
+  const R = results, hasAR = R && store.ar && !store.ar.error && store.ar.count;
+  const late = hasAR ? arList(R.P.base) : [];
+  $('#sumSub').textContent = R ? '基準日 ' + R.P.base + '，共比對 ' + R.total + ' 筆訂單。' : '對帳完成後，要處理的事會整理在這裡。';
+  const tile = (v, label) => '<div class="tile' + (R ? '' : ' placeholder') + '"><b>' + v + '</b><span>' + label + '</span></div>';
+  $('#sumTiles').innerHTML = tile(R ? R.exc.filter(e => !handled.has(e.key)).length : '—', '還沒處理的異常') +
+    tile(hasAR ? late.length : '—', '逾期未收的客戶') + tile(hasAR ? money(late.reduce((s, r) => s + r.left, 0)) : '—', '逾期未收金額');
+  const rows = R ? Object.keys(TYPE).map(t => [t, R.exc.filter(e => e.type === t)]).filter(x => x[1].length) : [];
+  $('#sumBody').innerHTML = rows.length ? rows.map(([t, list]) => '<tr><td><span class="pill ' + TYPE[t] + '">' + esc(t) + '</span></td><td class="num-c">' + list.length + '</td><td class="num-c">' + money(list.reduce((s, e) => s + Math.abs(e.amount), 0)) + '</td></tr>').join('')
+    : '<tr><td colspan="3" class="empty">' + (R ? '✓ 這次核對沒有需要處理的異常。' : '還沒有資料') + '</td></tr>';
 }
 function setStep(n) { [1, 2, 3].forEach(i => { $('#sb' + i).className = i < n ? 'did' : i === n ? 'now' : ''; }); }
 function renderCases() {
@@ -690,7 +752,7 @@ async function loadCase(k) {
   $('#s3').hidden = true; $('#s4').hidden = true; $('#pBase').value = M.baseDate;
   for (const kind of ORDER) { const f = M.files[kind]; await ingest(kind, new File(['\uFEFF' + mockToCSV(f)], f.name, { type: 'text/csv' })); }
   setBadge(false); renderCases(); renderTask();
-  if (normal) { run(false); setStep(3); $('#s3').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  if (normal) { run(false); showPage(2); return; }
   setStep(2);
   $('#task').scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
@@ -699,6 +761,7 @@ function resetAll() {
   caseKey = null; Object.keys(store).forEach(k => delete store[k]); results = null; handled.clear(); sent.clear(); filter = '全部';
   $('#s3').hidden = true; $('#s4').hidden = true; $('#srcBadge').textContent = '尚未載入資料'; $('#srcBadge').className = 'badge';
   afterChange(); renderCases(); renderTask(); setStep(1); window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (normal) showPage(1);
 }
 document.addEventListener('change', e => {
   const t = e.target;
@@ -710,11 +773,12 @@ document.addEventListener('change', e => {
     s.error = miss.length ? '找不到欄位：' + miss.map(f => f.label).join('、') + '，請在下方手動指定' : '';
     afterChange(); return;
   }
-  if (t.matches('[data-done]')) { t.checked ? handled.add(t.dataset.done) : handled.delete(t.dataset.done); renderResults(); return; }
+  if (t.matches('[data-done]')) { t.checked ? handled.add(t.dataset.done) : handled.delete(t.dataset.done); renderResults(); if (normal) renderSummary(); return; }
   if (t.matches('[data-sent]')) { const k = t.closest('.card').dataset.key; t.checked ? sent.add(k) : sent.delete(k); t.closest('.card').classList.toggle('sent', t.checked); return; }
   if (t.closest('.params') && results && ready()) run(false);
 });
 document.addEventListener('click', e => {
+  const pill = e.target.closest('.steps-bar > span'); if (pill && normal) { showPage(Number(pill.dataset.page)); return; }
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.mode) setMode(t.dataset.mode === 'normal');
   else if (t.dataset.case) loadCase(t.dataset.case);
@@ -724,9 +788,10 @@ document.addEventListener('click', e => {
   else if (t.id === 'btnBig') { const on = document.documentElement.classList.toggle('big'); t.setAttribute('aria-pressed', on); }
   else if (t.id === 'btnRunX') {}
   else if (t.id === 'btnClear') resetAll();
-  else if (t.id === 'btnRun' || t.id === 'btnGo') { run(false); renderTask(); setStep(3); $('#s3').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  else if (t.id === 'btnRun' || t.id === 'btnGo') { run(false); if (normal) { showPage(2); return; } renderTask(); setStep(3); $('#s3').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  else if (t.dataset.page) showPage(Number(t.dataset.page));
   else if (t.id === 'btnToAr') $('#s4').scrollIntoView({ block: 'start', behavior: 'smooth' });
-  else if (t.id === 'btnExport') offerFile('帳帳好_異常清單.csv', excCSV());
+  else if (t.id === 'btnExport' || t.id === 'btnExport2') offerFile('帳帳好_異常清單.csv', excCSV());
   else if (t.dataset.sample) { MOCK = MOCK || makeMock(caseKey || 'a'); const f = MOCK.files[t.dataset.sample]; offerFile(f.name, mockToCSV(f)); }
   else if (t.dataset.chip) { filter = t.dataset.chip; renderResults(); $('#chips').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   else if (t.dataset.tone != null) { const c = t.closest('.card'); tones[c.dataset.key] = Number(t.dataset.tone); refreshDrafts(); }
