@@ -193,6 +193,40 @@
   html.normal [data-sample], html.normal .demo-only { display: none !important; }
   html.normal .st-head .num { display: none; }
   .placeholder { opacity: .55; }
+  /* 正常模式的加值功能：圖表、明細、趨勢、報告 */
+  .extra, #searchBox, #report { display: none; }
+  html.normal .extra { display: flex; flex-direction: column; gap: 10px; }
+  html.normal #searchBox { display: flex; flex-direction: column; gap: 8px; }
+  .extra h3 { margin: 8px 0 0; font-size: 17px; }
+  .extra .note { margin: 0; font-size: 13px; color: var(--muted); }
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: stretch; }
+  .flow .node { border: 2px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; }
+  .flow .node b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .flow .node span, .flow .arrow small { font-size: 13px; color: var(--muted); }
+  .flow .arrow { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 22px; color: var(--green); text-align: center; max-width: 140px; }
+  .bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 8px 12px; align-items: center; font-size: 15px; }
+  .bars i { display: block; height: 16px; background: var(--green-fill); border-radius: 0 4px 4px 0; width: 0; transition: width .9s ease; }
+  .bars b { font-variant-numeric: tabular-nums; text-align: right; }
+  #searchBox input { font: inherit; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+  #hits { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.link { font: inherit; background: none; border: 0; padding: 0; color: var(--green); text-decoration: underline; cursor: pointer; }
+  dialog#detail { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); width: min(560px, 94vw); padding: 20px; }
+  dialog#detail::backdrop { background: rgba(0,0,0,.55); }
+  #detail h3 { margin: 14px 0 4px; font-size: 16px; } #detail h2 { margin: 0; font-size: 20px; }
+  #detail dl { display: grid; grid-template-columns: 1fr max-content; gap: 4px 16px; margin: 0; }
+  #detail dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; } #detail .total { font-weight: 900; border-top: 1px solid var(--line); padding-top: 4px; }
+  .hist { overflow-x: auto; } .hist table { min-width: 460px; }
+  @media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .flow .arrow { max-width: none; } }
+  @media (prefers-reduced-motion: reduce) { .bars i { transition: none; } }
+  @media print {
+    html.normal .wrap > * { display: none !important; }
+    html.normal .wrap > #report { display: block !important; }
+    html.normal body { background: #fff; color: #000; zoom: 1; }
+    #report table { width: 100%; border-collapse: collapse; font-size: 11px; min-width: 0; }
+    #report th, #report td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+    #report h1 { font-size: 20px; margin: 0 0 4px; } #report h2 { font-size: 14px; margin: 14px 0 6px; }
+    #report tr { break-inside: avoid; }
+  }
 </style>
 
 </head>
@@ -247,6 +281,7 @@
       <button class="btn ghost" id="btnExport">匯出異常清單（CSV）</button>
     </div>
     <div class="tiles" id="tiles"></div>
+    <div id="searchBox"><input id="q" type="search" placeholder="搜尋訂單編號，查看這筆的四份紀錄" aria-label="搜尋訂單編號"><div id="hits"></div></div>
     <div class="chips" id="chips" role="group" aria-label="依異常類型篩選"></div>
     <div class="tablewrap"><table><thead><tr><th>類型</th><th>訂單／單號</th><th>日期</th><th class="num-c">涉及金額</th><th>說明與建議</th><th>處理</th></tr></thead><tbody id="excBody"></tbody></table></div>
     <details class="bank" id="bankBox"><summary>銀行入帳核對（逐日）</summary>
@@ -259,10 +294,12 @@
     <div class="st-head">
       <div class="num">3</div>
       <div class="grow"><h2>結果總結</h2><p id="sumSub"></p></div>
-      <button class="btn ghost" id="btnExport2">匯出異常清單（CSV）</button>
+      <div class="row"><button class="btn" id="btnPrint">列印／存成 PDF</button><button class="btn ghost" id="btnExport2">匯出異常清單（CSV）</button></div>
     </div>
     <div class="tiles" id="sumTiles"></div>
+    <div class="extra" id="charts"></div>
     <div class="tablewrap"><table style="min-width:420px"><thead><tr><th>要處理的事</th><th class="num-c">筆數</th><th class="num-c">涉及金額</th></tr></thead><tbody id="sumBody"></tbody></table></div>
+    <div class="extra" id="history"></div>
   </section>
 
   <section class="step" id="s4" hidden>
@@ -278,10 +315,12 @@
   </section>
 
   <div class="pager" id="pager"></div>
+  <section id="report"></section>
 
   <p class="foot">目前版本：比對規則為固定公式，催收訊息為模板，沒有使用 AI 模型。<span class="demo-only">所有畫面上的模擬資料皆為虛構。</span></p>
 </div>
 <div id="toast" hidden></div>
+<dialog id="detail" aria-label="訂單明細"></dialog>
 
 <script>
 // 帳帳好 AllSet：模擬資料產生器（固定亂數種子，每次結果相同）
@@ -536,7 +575,7 @@ function reconcile(P) {
           const exFee = Math.round(o.amount * feeRate);
           if (!isNaN(p.fee) && Math.abs(p.fee - exFee) > P.tol) why += '。手續費扣了 ' + money(p.fee) + '，應扣 ' + money(exFee);
           else why += '（應收 ' + money(expect) + '，實收 ' + money(p.net) + '）';
-          add('少撥／多撥', o.id, p.date, Math.abs(diff), why + '。建議向平台索取明細');
+          add('少撥／多撥', o.id, p.date, Math.abs(diff), why + '。建議向平台索取明細'); exc[exc.length - 1].diff = diff;
         }
         if (pays.length > 1) { bad++; add('重複撥款', o.id, pays[1].date, pays.slice(1).reduce((s, x) => s + x.net, 0), '同一訂單進帳 ' + pays.length + ' 次，多收 ' + money(pays.slice(1).reduce((s, x) => s + x.net, 0)) + '。建議確認後通知平台，避免日後被追回'); }
       }
@@ -625,7 +664,7 @@ function renderResults() {
   if (!types.includes(filter)) filter = '全部';
   $('#chips').innerHTML = types.map(t => '<button class="chip" data-chip="' + esc(t) + '" aria-pressed="' + (t === filter) + '">' + esc(t) + ' ' + (t === '全部' ? real.length : real.filter(e => e.type === t).length) + '</button>').join('');
   const list = real.filter(e => filter === '全部' || e.type === filter);
-  $('#excBody').innerHTML = list.length ? list.map(e => '<tr class="' + (handled.has(e.key) ? 'done' : '') + '"><td><span class="pill ' + TYPE[e.type] + '">' + esc(e.type) + '</span></td><td class="mono">' + esc(e.id) + '</td><td class="mono">' + esc(e.date) + '</td><td class="num-c">' + money(e.amount) + '</td><td class="what">' + esc(e.detail) + '</td><td><label><input type="checkbox" data-done="' + esc(e.key) + '"' + (handled.has(e.key) ? ' checked' : '') + '> 已處理</label></td></tr>').join('') : (real.length ? '<tr><td colspan="6" class="empty">沒有這類異常</td></tr>' : '<tr><td colspan="6" class="empty">✓ 這次核對沒有發現問題：訂單、撥款、發票、銀行入帳都對得上。</td></tr>');
+  $('#excBody').innerHTML = list.length ? list.map(e => '<tr class="' + (handled.has(e.key) ? 'done' : '') + '"><td><span class="pill ' + TYPE[e.type] + '">' + esc(e.type) + '</span></td><td class="mono">' + (normal ? '<button type="button" class="link" data-order="' + esc(e.id) + '">' + esc(e.id) + '</button>' : esc(e.id)) + '</td><td class="mono">' + esc(e.date) + '</td><td class="num-c">' + money(e.amount) + '</td><td class="what">' + esc(e.detail) + '</td><td><label><input type="checkbox" data-done="' + esc(e.key) + '"' + (handled.has(e.key) ? ' checked' : '') + '> 已處理</label></td></tr>').join('') : (real.length ? '<tr><td colspan="6" class="empty">沒有這類異常</td></tr>' : '<tr><td colspan="6" class="empty">✓ 這次核對沒有發現問題：訂單、撥款、發票、銀行入帳都對得上。</td></tr>');
   if (caseKey === 'b' && filter === '退款未折讓') $('#excBody').insertAdjacentHTML('afterbegin', '<tr class="sum"><td colspan="6">合計 ' + list.length + ' 筆，金額共 ' + money(list.reduce((s, e) => s + e.amount, 0)) + '</td></tr>');
   $('#bankBody').innerHTML = R.bankRows.map(r => '<tr><td class="mono">' + r.d + '</td><td class="num-c">' + money(r.a) + '</td><td class="num-c">' + money(r.b) + '</td><td class="num-c">' + (r.ok ? '0' : money(r.diff)) + '</td><td><span class="pill ' + (r.ok ? 'green' : 'amber') + '">' + (r.ok ? '一致' : '不一致') + '</span></td></tr>').join('');
   $('#bankBox').open = R.bankRows.some(r => !r.ok);
@@ -720,6 +759,7 @@ function renderSummary() {
   const rows = R ? Object.keys(TYPE).map(t => [t, R.exc.filter(e => e.type === t)]).filter(x => x[1].length) : [];
   $('#sumBody').innerHTML = rows.length ? rows.map(([t, list]) => '<tr><td><span class="pill ' + TYPE[t] + '">' + esc(t) + '</span></td><td class="num-c">' + list.length + '</td><td class="num-c">' + money(list.reduce((s, e) => s + Math.abs(e.amount), 0)) + '</td></tr>').join('')
     : '<tr><td colspan="3" class="empty">' + (R ? '✓ 這次核對沒有需要處理的異常。' : '還沒有資料') + '</td></tr>';
+  renderExtras();
 }
 function setStep(n) { [1, 2, 3].forEach(i => { $('#sb' + i).className = i < n ? 'did' : i === n ? 'now' : ''; }); }
 function renderCases() {
@@ -808,6 +848,131 @@ document.addEventListener('drop', e => { if (!e.target.closest || !e.target.clos
 ['sName', 'sPay'].forEach(id => $('#' + id).addEventListener('input', () => { if (!results) return; document.querySelectorAll('.card').forEach(c => { const key = c.dataset.key; const r = arList(results.P.base).find(x => x.cust + '|' + x.no === key); if (r) { const t = tones[key] != null ? tones[key] : defTone(r.late); c.querySelector('textarea').value = draft(r, TONES[t]); } }); }));
 $('#pBase').value = new Date().toISOString().slice(0, 10);
 renderSlots(); renderCases();
+</script>
+<script>
+/* ---------- 正常模式的加值功能 ---------- */
+const HKEY = 'allset.history';
+const loadHist = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || []; } catch (e) { return []; } };
+const sumOf = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+
+// 錢還沒到手的五個地方
+function stuckMoney() {
+  const R = results, O = records('orders'), paid = new Set(records('payouts').map(x => x.id));
+  const rate = 1 - (R.P.fee + R.P.pay) / 100;
+  const waiting = O.filter(o => o.id && !paid.has(o.id) && !/退|取消|不成立/.test(o.status) && dayDiff(o.date, R.P.base) <= R.P.grace);
+  const hasAR = store.ar && !store.ar.error && store.ar.count;
+  return [
+    ['等平台撥款（還沒逾期）', sumOf(waiting, o => o.amount * rate)],
+    ['逾期還沒撥款', sumOf(R.exc.filter(e => e.type === '未撥款'), e => e.amount)],
+    ['平台少撥', sumOf(R.exc.filter(e => e.type === '少撥／多撥' && e.diff < 0), e => e.amount)],
+    ['銀行少收', sumOf(R.bankRows.filter(r => !r.ok && r.diff < 0), r => -r.diff)],
+    ['客戶逾期未付', hasAR ? sumOf(arList(R.P.base), r => r.left) : 0]
+  ];
+}
+function barList(rows, fmt) {
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  return '<div class="bars">' + rows.map(([n, v]) => '<span>' + esc(n) + '</span><div><i data-w="' + (v / max * 100).toFixed(1) + '"></i></div><b>' + fmt(v) + '</b>').join('') + '</div>';
+}
+function renderExtras() {
+  const R = results, box = $('#charts');
+  if (!R) {
+    box.innerHTML = '<h3>錢流到哪裡</h3><p class="note">對帳後，這裡會畫出訂單、平台撥款、銀行入帳的金額，和還沒到手的錢卡在哪一關。</p>';
+    $('#btnPrint').disabled = true; renderHistory(); return;
+  }
+  $('#btnPrint').disabled = false;
+  const done = records('orders').filter(o => !/退|取消|不成立/.test(o.status)), pays = records('payouts');
+  const node = (v, t) => '<div class="node"><b>' + money(v) + '</b><span>' + t + '</span></div>';
+  const stuck = stuckMoney(), types = Object.keys(TYPE).map(t => [t, R.exc.filter(e => e.type === t).length]).filter(x => x[1]);
+  box.innerHTML = '<h3>錢流到哪裡</h3><div class="flow">' + node(sumOf(done, o => o.amount), '完成訂單金額') +
+    '<div class="arrow">→<small>平台扣費 ' + money(sumOf(pays, x => (x.fee || 0) + (x.pay || 0) + (x.act || 0))) + '</small></div>' + node(sumOf(pays, x => x.net), '平台撥款紀錄') +
+    '<div class="arrow">→<small>對銀行帳</small></div>' + node(sumOf(R.bankRows, r => r.b), '銀行實收') + '</div>' +
+    '<p class="note">三個數字涵蓋的日期和訂單不完全相同，不能直接相減。</p>' +
+    '<h3>還沒到手的錢卡在哪</h3>' + barList(stuck, money) + (types.length ? '<h3>異常類型（筆數）</h3>' + barList(types, v => v + ' 筆') : '');
+  requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('i[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; })));
+  renderHistory();
+}
+
+/* 本機紀錄：只存彙總數字，不存訂單和客戶資料 */
+function saveHistory() {
+  if (!results) return;
+  const s = stuckMoney();
+  const first = records('orders')[0];
+  const row = { key: results.P.base + '|' + results.total + '|' + (first ? first.id : ''), base: results.P.base, total: results.total, exc: results.exc.length, stuck: Math.round(sumOf(s, x => x[1])) };
+  const list = loadHist().filter(x => x.key !== row.key);
+  list.push(row); list.sort((a, b) => a.base.localeCompare(b.base));
+  try { localStorage.setItem(HKEY, JSON.stringify(list.slice(-12))); } catch (e) {}
+}
+function renderHistory() {
+  const list = loadHist();
+  const delta = (now, old) => old == null ? '' : now === old ? '（持平）' : '（' + (now > old ? '↑ 多 ' : '↓ 少 ') + Math.abs(now - old).toLocaleString('en-US') + '）';
+  $('#history').innerHTML = '<h3>歷次對帳</h3>' + (list.length ? '<div class="tablewrap hist"><table><thead><tr><th>基準日</th><th class="num-c">訂單</th><th class="num-c">異常</th><th class="num-c">還沒到手的錢</th></tr></thead><tbody>' +
+    list.map((x, i) => { const prev = list[i - 1]; return '<tr><td class="mono">' + esc(x.base) + '</td><td class="num-c">' + Number(x.total) + '</td><td class="num-c">' + Number(x.exc) + delta(x.exc, prev && prev.exc) + '</td><td class="num-c">' + money(x.stuck) + delta(x.stuck, prev && prev.stuck) + '</td></tr>'; }).join('') +
+    '</tbody></table></div><div class="row"><button type="button" class="btn small ghost" id="btnClearHist">清除紀錄</button></div>' : '') +
+    '<p class="note">' + (list.length ? '' : '每次按「開始對帳」會記一筆，之後可以比較是變好還是變差。') + '紀錄只存在這台電腦的瀏覽器，只有彙總數字。</p>';
+}
+
+/* 單筆明細 */
+function showDetail(id) {
+  const R = results; if (!R) return;
+  const row = (k, v, cls) => '<dt class="' + (cls || '') + '">' + k + '</dt><dd class="' + (cls || '') + '">' + v + '</dd>';
+  const o = records('orders').find(x => x.id === id), pays = records('payouts').filter(x => x.id === id), inv = records('invoices').filter(x => x.id === id);
+  const issues = R.exc.filter(e => e.id === id), day = R.bankRows.find(r => r.d === id);
+  let html = '<h2>' + (day ? '銀行入帳 ' : '訂單 ') + esc(id) + '</h2>';
+  if (day) html += '<h3>當天比對</h3><dl>' + row('平台撥款紀錄合計', money(day.a)) + row('銀行實收', money(day.b)) + row('差額', money(day.diff), 'total') + '</dl>';
+  if (o) {
+    const fee = Math.round(o.amount * R.P.fee / 100), pay = Math.round(o.amount * R.P.pay / 100), act = pays[0] && !isNaN(pays[0].act) ? pays[0].act : 0;
+    html += '<h3>訂單</h3><dl>' + row('成立日期', esc(o.date)) + row('狀態', esc(o.status || '')) + row('訂單金額', money(o.amount)) + '</dl>';
+    if (!/退|取消|不成立/.test(o.status)) html += '<h3>應該撥多少</h3><dl>' + row('訂單金額', money(o.amount)) + row('成交手續費 ' + R.P.fee + '%', money(-fee)) + row('金流與系統處理費 ' + R.P.pay + '%', money(-pay)) + row('活動服務費', money(-act)) + row('應撥款', money(o.amount - fee - pay - act), 'total') + '</dl>';
+    html += '<h3>實際撥款</h3><dl>' + (pays.length ? pays.map(x => row(esc(x.date), money(x.net))).join('') : row('進帳檔沒有這筆', '—')) + '</dl>';
+    html += '<h3>發票</h3><dl>' + (inv.length ? inv.map(x => row(esc(x.no) + '　' + esc(x.status || '開立'), money(x.amount))).join('') : row('找不到發票', '—')) + '</dl>';
+  }
+  html += '<h3>判定</h3>' + (issues.length ? issues.map(e => '<p><span class="pill ' + TYPE[e.type] + '">' + esc(e.type) + '</span> ' + esc(e.detail) + '</p>').join('') : '<p>✓ 這筆沒有發現問題' + (o && !pays.length && !/退|取消|不成立/.test(o.status) ? '（還在等平台撥款）' : '') + '。</p>');
+  html += '<div class="row"><button type="button" class="btn" id="btnClose">關閉</button></div>';
+  const d = $('#detail'); d.innerHTML = html; if (!d.open) d.showModal();
+}
+function searchOrders(q) {
+  q = q.trim().toUpperCase();
+  const hits = !results || q.length < 3 ? [] : records('orders').filter(o => o.id.toUpperCase().includes(q)).slice(0, 8);
+  $('#hits').innerHTML = hits.length ? hits.map(o => '<button type="button" class="btn small ghost" data-order="' + esc(o.id) + '">' + esc(o.id) + '　' + money(o.amount) + '</button>').join('')
+    : q.length >= 3 ? '<span class="foot">' + (results ? '找不到這個編號' : '還沒有對帳資料') + '</span>' : '';
+}
+
+/* 列印用的報告 */
+function buildReport() {
+  const R = results; if (!R) { $('#report').innerHTML = ''; return; }
+  const table = (head, rows) => '<table><thead><tr>' + head.map(x => '<th>' + x + '</th>').join('') + '</tr></thead><tbody>' + (rows.length ? rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="' + head.length + '">沒有</td></tr>') + '</tbody></table>';
+  const hasAR = store.ar && !store.ar.error && store.ar.count;
+  $('#report').innerHTML = '<h1>帳帳好對帳報告</h1><p>基準日 ' + esc(R.P.base) + '　共比對 ' + R.total + ' 筆訂單，沒發現問題 ' + R.ok + ' 筆，待處理異常 ' + R.exc.filter(e => !handled.has(e.key)).length + ' 項。</p>' +
+    '<h2>還沒到手的錢</h2>' + table(['項目', '金額'], stuckMoney().map(([n, v]) => [n, money(v)])) +
+    '<h2>異常清單</h2>' + table(['類型', '訂單／單號', '金額', '說明與建議', '已處理'], R.exc.map(e => [esc(e.type), esc(e.id), money(e.amount), esc(e.detail), handled.has(e.key) ? '是' : '否'])) +
+    (hasAR ? '<h2>逾期未收客戶</h2>' + table(['客戶', '金額', '到期日', '逾期天數'], arList(R.P.base).map(r => [esc(r.cust), money(r.left), esc(r.due), r.late])) : '') +
+    '<p>比對規則為固定公式，費率 ' + R.P.fee + '%、' + R.P.pay + '%，請以平台公告為準。</p>';
+}
+addEventListener('beforeprint', () => { if (normal) buildReport(); });
+
+// 數字從 0 跳到目標值
+function countUp() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('#s3 .tile:not(.placeholder) b, #summary .tile:not(.placeholder) b').forEach(el => {
+    if (!el.offsetParent) return;
+    const final = el.textContent, m = final.match(/^(\D*)([\d,]+)$/); if (!m) return;
+    const n = Number(m[2].replace(/,/g, '')), t0 = performance.now();
+    const step = t => { const k = Math.min(1, (t - t0) / 700); el.textContent = k < 1 ? m[1] + Math.round(n * k).toLocaleString('en-US') : final; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, .steps-bar > span'); if (!t || !normal) return;
+  if (t.dataset.order) showDetail(t.dataset.order);
+  else if (t.id === 'btnClose') $('#detail').close();
+  else if (t.id === 'btnPrint') { buildReport(); window.print(); }
+  else if (t.id === 'btnClearHist') { try { localStorage.removeItem(HKEY); } catch (err) {} renderHistory(); }
+  else if (t.id === 'btnRun') { saveHistory(); renderHistory(); countUp(); }
+  else if (t.dataset.page) countUp();
+});
+document.addEventListener('input', e => { if (e.target.id === 'q') searchOrders(e.target.value); });
+document.addEventListener('click', e => { if (e.target.id === 'btnReset' || e.target.id === 'btnClear') { $('#q').value = ''; $('#hits').innerHTML = ''; } });
 </script>
 
 </body>
