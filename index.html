@@ -218,6 +218,42 @@
   .hist { overflow-x: auto; } .hist table { min-width: 460px; }
   @media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .flow .arrow { max-width: none; } }
   @media (prefers-reduced-motion: reduce) { .bars i { transition: none; } }
+  /* 機器學習：風險分數與逾期預測 */
+  html.normal[data-page="1"] #ml, html.normal[data-page="3"] #ml { display: none !important; }
+  #ml, #lateBox { scroll-margin-top: 150px; }
+  #lateBox { display: flex; flex-direction: column; gap: 12px; }
+  #lateBox:empty { display: none; }
+  .mlpanel { border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .mlpanel h3 { margin: 0; font-size: 16px; }
+  .mlgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: start; }
+  .mlgrid > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .mlpanel .note, #ml .note, #lateBox .note { margin: 0; font-size: 13px; color: var(--muted); }
+  .mlstores { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; font-size: 14px; }
+  .mlstores label { white-space: nowrap; }
+  .curve { width: 100%; height: auto; display: block; }
+  .curve path { fill: none; stroke: var(--green-fill); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .curve line { stroke: var(--line); stroke-width: 1; }
+  .curve text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+  .curve circle { fill: var(--green-fill); stroke: var(--surface); stroke-width: 2; }
+  .bars.w { grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) max-content; font-size: 14px; }
+  .bars i.neg { background: var(--muted); }
+  .score { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+  .score b { font-family: var(--mono); font-variant-numeric: tabular-nums; min-width: 2.2em; text-align: right; }
+  .score .track { flex: 1; height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; min-width: 40px; }
+  .score .track i { display: block; height: 100%; border-radius: 0 5px 5px 0; background: var(--green-fill); }
+  .score.hi .track i { background: var(--red); } .score.mid .track i { background: var(--amber); }
+  #ml tr.orow { cursor: pointer; } #ml tr.orow:hover td { background: var(--surface-2); }
+  #ml tr.why td { background: var(--bg); }
+  .factors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 180px) max-content; gap: 6px 12px; align-items: center; font-size: 14px; }
+  .factors i { display: block; height: 12px; border-radius: 0 4px 4px 0; background: var(--red); min-width: 2px; }
+  .factors i.down { background: var(--green-fill); }
+  .factors .zero { color: var(--muted); }
+  .factors b { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+  .meta.pri { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  html.big #ml table th:nth-child(3), html.big #ml table td:nth-child(3), html.big #lateBox table th:nth-child(6), html.big #lateBox table td:nth-child(6) { display: none; }
+  .curve path.draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.2s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) { .curve path.draw { animation: none; stroke-dashoffset: 0; } }
   @media print {
     html.normal .wrap > * { display: none !important; }
     html.normal .wrap > #report { display: block !important; }
@@ -278,7 +314,7 @@
     <div class="st-head">
       <div class="num">3</div>
       <div class="grow"><h2>對帳結果</h2><p id="resSub"></p></div>
-      <button class="btn ghost" id="btnExport">匯出異常清單（CSV）</button>
+      <div class="row"><button class="btn ghost" id="btnToMl" type="button">機器學習風險分數 ↓</button><button class="btn ghost" id="btnExport">匯出異常清單（CSV）</button></div>
     </div>
     <div class="tiles" id="tiles"></div>
     <div id="searchBox"><input id="q" type="search" placeholder="搜尋訂單編號，查看這筆的四份紀錄" aria-label="搜尋訂單編號"><div id="hits"></div></div>
@@ -312,12 +348,24 @@
       <label for="sPay">匯款資訊<input id="sPay" type="text" value="示範銀行 000-0000000000（虛構）"></label>
     </div>
     <div class="cards" id="cards"></div>
+    <div id="lateBox"></div>
+  </section>
+
+  <section class="step" id="ml" hidden>
+    <div class="st-head">
+      <div class="num">5</div>
+      <div class="grow"><h2>機器學習：每筆訂單的風險分數</h2><p>模型是邏輯斯迴歸（logistic regression），在這個瀏覽器裡用五家模擬店的訂單訓練。它不知道手續費率設幾 %，只看每筆訂單和這家店自己的常態差多少。</p></div>
+    </div>
+    <div class="mlpanel" id="mlPanel"></div>
+    <p class="rule-note" id="mlSum"></p>
+    <div class="tablewrap"><table style="min-width:640px"><thead><tr><th>風險分數</th><th>訂單</th><th class="num-c">金額</th><th>讓分數變高的因素</th><th>固定規則</th></tr></thead><tbody id="mlBody"></tbody></table></div>
+    <div class="row"><button class="btn small ghost" id="btnMlAll" type="button"></button><span class="note">點任一列，看每個因素各加了多少分。</span></div>
   </section>
 
   <div class="pager" id="pager"></div>
   <section id="report"></section>
 
-  <p class="foot">目前版本：比對規則為固定公式，催收訊息為模板，沒有使用 AI 模型。<span class="demo-only">所有畫面上的模擬資料皆為虛構。</span></p>
+  <p class="foot">目前版本：比對規則為固定公式，催收訊息為模板。風險分數和逾期預測用邏輯斯迴歸（logistic regression），在瀏覽器裡用模擬資料訓練，只能當參考。<span class="demo-only">所有畫面上的模擬資料皆為虛構。</span></p>
 </div>
 <div id="toast" hidden></div>
 <dialog id="detail" aria-label="訂單明細"></dialog>
@@ -336,6 +384,10 @@ const BASE_AR = [
   ['晴空寵物', 'AR-1107', 7200, '2026-11-30', 0, '周小姐'],
   ['森活園藝', 'AR-1108', 14500, '2026-12-05', 0, '吳先生']
 ];
+// 客戶的遲付習慣（0 到 1，越大越常拖）：只用來產生模擬的歷史付款紀錄
+const LATE_HABIT = { '山嵐咖啡': 0.06, '禾木家居': 0.55, '好日子選物': 0.1, '光點文具': 0.5, '青禾農產': 0.85, '木作小舖': 0.35, '晴空寵物': 0.72, '森活園藝': 0.08,
+  '晨光事務所': 0.8, '大樹補習班': 0.55, '雲朵設計': 0.15, '海線物流': 0.4, '樂活診所': 0.05, '青山民宿': 0.68 };
+const EXTRA_CUST = ['松果烘焙', '小島書店', '星野花藝', '日和茶舖', '大橋五金', '微光攝影', '風箏童裝', '河岸單車'];
 const CASES = {
   a: { seed: 20261119, amounts: [299, 450, 680, 1280, 1890, 520, 799, 2390, 360, 940, 1450, 1180, 249, 3200, 870, 615],
     REFUND: [17, 41], CREDITED: [41], CANCEL: [8], NO_INVOICE: [9, 27], INV_AMT: [36], FEE_DIFF: { 12: 40, 30: 80, 44: 126 }, UNPAID: [5, 23, 33, 49], DUP: [20], shortIdx: 9, shortAmt: 250, ar: BASE_AR },
@@ -365,7 +417,7 @@ function makeMock(key) {
   const amounts = C.amounts;
   const buyers = ['mei_0328', 'chen.home', 'lulu_shop', 'a0912xx', 'kevin_w', 'yoyo2020', 'amy.tw', 'tom_lin', 'sunny99', 'ning_ning'];
   const { REFUND, CANCEL, NO_INVOICE, INV_AMT, FEE_DIFF, UNPAID, DUP, CREDITED } = C;
-  const orders = [], payouts = [], invoices = [];
+  const orders = [], payouts = [], invoices = [], truth = [];
   let invSeq = 31580200;
   for (let i = 0; i < 60; i++) {
     const date = addDays('2026-10-22', Math.floor(i / 60 * 21));
@@ -374,6 +426,10 @@ function makeMock(key) {
     const buyer = buyers[Math.floor(rnd() * buyers.length)];
     const status = REFUND.includes(i) ? '退款' : CANCEL.includes(i) ? '已取消' : '已完成';
     orders.push([id, date + ' ' + pad(9 + (i * 7) % 12) + ':' + pad((i * 13) % 60), buyer, amount, status]);
+    // 標準答案：這筆當初有沒有被放錯（給機器學習當訓練用的標記，和對帳規則無關）
+    const done = status === '已完成', inTime = date <= '2026-11-08', hasInv = status !== '已取消' && !NO_INVOICE.includes(i);
+    truth.push(done && inTime && UNPAID.includes(i) ? '未撥款' : done && inTime && FEE_DIFF[i] ? '扣費異常' : done && inTime && DUP.includes(i) ? '重複撥款'
+      : done && !hasInv ? '漏開發票' : done && INV_AMT.includes(i) ? '發票金額不符' : status === '退款' && hasInv && !CREDITED.includes(i) ? '退款未折讓' : '');
     if (status === '已完成' && !UNPAID.includes(i) && date <= '2026-11-08') {
       const act = i % 6 === 0 ? Math.round(amount * 0.03) : 0;
       const f1 = Math.round(amount * FEE) + (FEE_DIFF[i] || 0), f2 = Math.round(amount * PAY);
@@ -398,14 +454,31 @@ function makeMock(key) {
     C.ar.filter(r => r[4] === r[2]).forEach((r, j) => { if (k === 3 + j * 5) { bal += r[2]; bank.push([roc(d), '匯款 ' + r[0], r[2], bal]); } });
   });
   const ar = C.ar;
+  // 客戶歷史付款紀錄：用另一組亂數，不影響上面四份檔。每個客戶有自己的遲付習慣，這次金額比平常大時更容易拖
+  const hr = mulberry32(C.seed + 777), hist = [];
+  const custs = ar.map(r => [r[0], LATE_HABIT[r[0]] == null ? 0.3 : LATE_HABIT[r[0]], r[2]])
+    .concat(EXTRA_CUST.map(n => [n, 0.05 + hr() * 0.8, 4000 + Math.round(hr() * 300) * 100]));
+  custs.forEach(([name, habit, ref], ci) => {
+    const usual = ref * (0.55 + hr() * 0.5), n = 7 + Math.floor(hr() * 6), dueDay = 5 + Math.floor(hr() * 20);
+    let prev = null;   // 上一張有沒有拖：拖過的下一張更容易再拖
+    for (let t = 0; t < n; t++) {
+      const m0 = 2026 * 12 + 8 - (n - 1 - t), due = Math.floor(m0 / 12) + '-' + pad(m0 % 12 + 1) + '-' + pad(dueDay);
+      const amount = Math.max(500, Math.round(usual * (0.6 + hr() * 0.9) / 100) * 100);
+      const p = Math.min(0.97, Math.max(0.03, habit + 0.3 * (amount / usual - 1) + (prev == null ? 0 : prev ? 0.15 : -0.1)));
+      const days = hr() < p ? 8 + Math.floor(hr() * hr() * 36) : Math.floor(hr() * 10) - 5;
+      prev = days > 7;
+      hist.push([name, 'H' + pad(ci + 1) + '-' + pad(t + 1), amount, due, addDays(due, days)]);
+    }
+  });
   return {
-    baseDate: '2026-11-19',
+    baseDate: '2026-11-19', truth,
     files: {
       orders: { name: '蝦皮_訂單成立報表_模擬.csv', head: ['訂單編號', '訂單成立日期', '買家帳號', '訂單金額', '訂單狀態'], rows: orders },
       payouts: { name: '蝦皮_我的進帳_模擬.csv', head: ['訂單編號', '撥款日期', '訂單金額', '成交手續費', '金流與系統處理費', '活動服務費', '撥款金額'], rows: payouts },
       invoices: { name: '電子發票_模擬.csv', head: ['發票號碼', '開立日期', '備註', '含稅金額', '發票狀態'], rows: invoices },
       bank: { name: '銀行入帳明細_模擬.csv', head: ['交易日期', '摘要', '存入金額', '餘額'], rows: bank },
-      ar: { name: '官網月結應收_模擬.csv', head: ['客戶名稱', '應收單號', '應收金額', '到期日', '已收金額', '聯絡人'], rows: ar }
+      ar: { name: '官網月結應收_模擬.csv', head: ['客戶名稱', '應收單號', '應收金額', '到期日', '已收金額', '聯絡人'], rows: ar },
+      hist: { name: '客戶歷史付款紀錄_模擬.csv', head: ['客戶名稱', '帳單編號', '帳單金額', '到期日', '實際付款日'], rows: hist }
     }
   };
 }
@@ -448,9 +521,15 @@ const KINDS = {
     { k: 'no', label: '應收單號', syn: ['應收單號', '帳單編號', '單號', '訂單編號'] },
     { k: 'amount', label: '應收金額', req: true, syn: ['應收金額', '帳款金額', '請款金額', '金額'] },
     { k: 'due', label: '到期日', req: true, syn: ['到期日', '付款期限', '帳期到期日', '應付日期'] },
-    { k: 'paid', label: '已收金額', syn: ['已收金額', '已收款', '已付款金額', '已收'] }] }
+    { k: 'paid', label: '已收金額', syn: ['已收金額', '已收款', '已付款金額', '已收'] }] },
+  hist: { title: '客戶歷史付款紀錄（選填）', req: false, hint: '過去的帳單：客戶、金額、到期日、實際付款日。用來預測誰可能逾期', fields: [
+    { k: 'cust', label: '客戶', req: true, syn: ['客戶名稱', '客戶', '公司名稱', '買方'] },
+    { k: 'no', label: '帳單編號', syn: ['帳單編號', '應收單號', '單號'] },
+    { k: 'amount', label: '帳單金額', req: true, syn: ['帳單金額', '應收金額', '請款金額', '金額'] },
+    { k: 'due', label: '到期日', req: true, syn: ['到期日', '付款期限', '帳期到期日', '應付日期'] },
+    { k: 'date', label: '實際付款日', req: true, syn: ['實際付款日', '實際付款日期', '付款日期', '付款日', '收款日期', '收款日'] }] }
 };
-const ORDER = ['orders', 'payouts', 'invoices', 'bank', 'ar'];
+const ORDER = ['orders', 'payouts', 'invoices', 'bank', 'ar', 'hist'];
 const store = {};            // kind -> {name, table[], headerRow, headers[], map{}}
 let MOCK = null, results = null, filter = '全部', caseKey = null;
 const MOCKS = {};
@@ -973,6 +1052,298 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') searchOrders(e.target.value); });
 document.addEventListener('click', e => { if (e.target.id === 'btnReset' || e.target.id === 'btnClear') { $('#q').value = ''; $('#hits').innerHTML = ''; } });
+</script>
+<script>
+/* ---------- 機器學習：兩個邏輯斯迴歸（logistic regression）模型，都在瀏覽器裡訓練 ----------
+   1. 訂單風險分數：用五家模擬店的訂單和「當初放了哪幾筆錯」的標準答案訓練。
+   2. 客戶逾期預測：用五家模擬店的歷史帳單訓練，預測一張帳單會不會到期後超過 7 天才付。
+   沒有用任何外部函式庫或線上服務，梯度下降是下面這幾十行。 */
+const rng32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const sigmoid = z => 1 / (1 + Math.exp(-z));
+const median = a => { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const EPOCHS = 300, LATE_DAYS = 7, DEFAULT_SEED = 7;
+
+function trainLR(X, y, o) {
+  const n = X.length, d = X[0].length, mu = [], sd = [];
+  for (let j = 0; j < d; j++) {
+    const m = o.center ? X.reduce((s, r) => s + r[j], 0) / n : 0;
+    mu[j] = m; sd[j] = Math.sqrt(X.reduce((s, r) => s + (r[j] - m) * (r[j] - m), 0) / n) || 1;
+  }
+  const Z = X.map(r => r.map((v, j) => (v - mu[j]) / sd[j]));
+  const pos = y.reduce((s, v) => s + v, 0), bal = o.balanced && pos > 0 && pos < n;
+  const sw = y.map(v => bal ? (v ? n / (2 * pos) : n / (2 * (n - pos))) : 1);   // 有問題的訂單很少，加權讓兩類一樣重要
+  const w = Array(d).fill(0), loss = []; let b = 0;
+  for (let ep = 0; ep < EPOCHS; ep++) {
+    const g = Array(d).fill(0); let gb = 0, L = 0;
+    for (let i = 0; i < n; i++) {
+      let z = b; for (let j = 0; j < d; j++) z += w[j] * Z[i][j];
+      const p = sigmoid(z), e = (p - y[i]) * sw[i];
+      L -= sw[i] * Math.log((y[i] ? p : 1 - p) + 1e-12);
+      for (let j = 0; j < d; j++) g[j] += e * Z[i][j]; gb += e;
+    }
+    loss.push(L / n);
+    for (let j = 0; j < d; j++) w[j] -= o.lr * (g[j] / n + o.l2 * w[j]);
+    b -= o.lr * gb / n;
+  }
+  return { w, b, mu, sd, loss };
+}
+// 回傳機率 p，和每個因素各自的影響力 c（加總再加起點 b，經邏輯斯函數就是 p）
+function scoreLR(m, x) { const c = x.map((v, j) => m.w[j] * (v - m.mu[j]) / m.sd[j]); return { p: sigmoid(m.b + c.reduce((s, v) => s + v, 0)), c }; }
+function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function evalLR(m, rows) {
+  const t = { pos: 0, tp: 0, neg: 0, fp: 0 };
+  rows.forEach(r => { const hit = scoreLR(m, r.x).p >= 0.5; if (r.y) { t.pos++; if (hit) t.tp++; } else { t.neg++; if (hit) t.fp++; } });
+  return t;
+}
+
+/* ----- 模型一：訂單風險 ----- */
+const AF = ['平台扣費比例和這家店的常態不同', '同一筆訂單撥款超過一次', '超過平常的撥款天數還沒撥', '訂單完成但沒有有效發票', '發票金額和訂單金額不同', '已退款或取消，發票卻還開著'];
+function orderFeatures(O, PY, IV, base) {
+  const group = (arr) => { const m = new Map(); arr.forEach(x => { if (!x.id) return; if (!m.has(x.id)) m.set(x.id, []); m.get(x.id).push(x); }); return m; };
+  const pBy = group(PY), iBy = group(IV), seen = new Set(), rows = [];
+  const dead = o => /退|取消|不成立/.test(o.status);
+  const rateOf = (o, p) => (o.amount - p.net - (isNaN(p.act) ? 0 : Number(p.act) || 0)) / o.amount;
+  const rates = [], lags = [];
+  O.forEach(o => { const p = (pBy.get(o.id) || [])[0]; if (!p || !(o.amount > 0) || isNaN(p.net)) return; rates.push(rateOf(o, p)); if (o.date && p.date) lags.push(dayDiff(o.date, p.date)); });
+  const medRate = rates.length ? median(rates) : 0, medLag = lags.length ? median(lags) : 7;   // 這家店自己的常態，從資料算，不用費率設定
+  O.forEach(o => {
+    if (!o.id || seen.has(o.id) || isNaN(o.amount) || !(o.amount > 0)) return; seen.add(o.id);
+    const pays = pBy.get(o.id) || [], invs = iBy.get(o.id) || [], done = !dead(o);
+    const live = invs.find(i => !/作廢|折讓/.test(i.status));
+    const rate = pays.length && !isNaN(pays[0].net) ? rateOf(o, pays[0]) : null, age = o.date ? dayDiff(o.date, base) : 0;
+    const x = [
+      rate == null ? 0 : Math.abs(rate - medRate) * 100,
+      Math.max(0, pays.length - 1),
+      done && !pays.length ? Math.max(0, age - medLag) : 0,
+      done && !live ? 1 : 0,
+      done && live && !isNaN(live.amount) ? Math.abs(live.amount - o.amount) / o.amount * 100 : 0,
+      !done && live ? 1 : 0
+    ];
+    const pct = v => (v * 100).toFixed(1) + '%';
+    const text = [
+      rate == null ? '' : '平台扣了 ' + pct(rate) + '，這家店通常扣 ' + pct(medRate),
+      '同一筆訂單撥款 ' + pays.length + ' 次',
+      '成立 ' + age + ' 天還沒撥款，這家店通常 ' + Math.round(medLag) + ' 天就撥',
+      '訂單已完成，找不到有效發票',
+      live ? '發票 ' + money(live.amount) + '，訂單 ' + money(o.amount) : '',
+      '訂單是「' + (o.status || '') + '」，發票還是開立'
+    ];
+    rows.push({ id: o.id, amount: o.amount, x, text });
+  });
+  return rows;
+}
+function mockRecs(k) {
+  const M = MOCKS[k] = MOCKS[k] || makeMock(k), F = M.files;
+  return { base: M.baseDate, truth: M.truth,
+    O: F.orders.rows.map(r => ({ id: r[0], date: r[1].slice(0, 10), amount: r[3], status: r[4] })),
+    PY: F.payouts.rows.map(r => ({ id: r[0], date: r[1], fee: r[3], pay: r[4], act: r[5], net: r[6] })),
+    IV: F.invoices.rows.map(r => ({ no: r[0], date: r[1], id: r[2], amount: r[3], status: r[4] })),
+    H: F.hist.rows.map(r => ({ cust: r[0], amount: r[2], due: r[3], date: r[4] })) };
+}
+const ML = { stores: { a: true, b: true, c: true, d: true, e: true }, anom: null, late: null, open: null, showAll: false, sortPri: false, lateOpen: false, cur: [] };
+function anomRows() {
+  const rows = [];
+  Object.keys(CASES).filter(k => ML.stores[k]).forEach(k => { const M = mockRecs(k); orderFeatures(M.O, M.PY, M.IV, M.base).forEach((r, i) => rows.push({ x: r.x, y: M.truth[i] ? 1 : 0, grp: M.truth[i] || '正常' })); });
+  return rows;
+}
+function trainAnom(seed) {
+  const rows = anomRows(), r = rng32(seed), by = {}, train = [], test = [];
+  rows.forEach(x => (by[x.grp] = by[x.grp] || []).push(x));
+  // 每一種錯各留三成當考題，但至少留一筆在訓練裡
+  Object.keys(by).sort().forEach(g => { const a = shuffle(by[g].slice(), r), k = Math.min(a.length - 1, Math.round(a.length * 0.3)); a.forEach((x, i) => (i < k ? test : train).push(x)); });
+  const m = trainLR(train.map(x => x.x), train.map(x => x.y), { lr: 0.5, l2: 0.001, balanced: true, center: false });
+  ML.anom = { m, n: train.length, pos: train.filter(x => x.y).length, test: evalLR(m, test), nTest: test.length, stores: Object.keys(CASES).filter(k => ML.stores[k]).length, seed };
+}
+
+/* ----- 模型二：客戶逾期 ----- */
+const LF = ['過去遲付的比例', '最近三張帳單的遲付次數', '這次金額和平常相比'];
+function histBy(H) {
+  const by = {};
+  H.forEach(h => { if (!h.cust || !h.due || !h.date || isNaN(h.amount)) return; (by[h.cust] = by[h.cust] || []).push({ amount: h.amount, due: h.due, days: dayDiff(h.due, h.date) }); });
+  Object.keys(by).forEach(c => by[c].sort((x, y) => x.due.localeCompare(y.due)));
+  return by;
+}
+function lateFeat(prior, amount) {
+  const t = prior.length, k = prior.filter(b => b.days > LATE_DAYS).length, last = prior.slice(-3), k3 = last.filter(b => b.days > LATE_DAYS).length;
+  const ratio = amount / (prior.reduce((s, b) => s + b.amount, 0) / t);
+  return { x: [k / t, k3 / last.length, Math.log2(Math.min(8, Math.max(0.125, ratio)))], t, k, n3: last.length, k3, ratio };
+}
+function trainLate(seed) {
+  const groups = [];
+  Object.keys(CASES).forEach(k => { const by = histBy(mockRecs(k).H); Object.keys(by).sort().forEach(c => { const a = by[c], rows = []; for (let t = 2; t < a.length; t++) rows.push({ x: lateFeat(a.slice(0, t), a[t].amount).x, y: a[t].days > LATE_DAYS ? 1 : 0 }); if (rows.length) groups.push(rows); }); });
+  // 整個客戶一起分：考試用的客戶，模型在訓練時完全沒看過
+  shuffle(groups, rng32(seed));
+  const k = Math.round(groups.length * 0.3), test = [].concat(...groups.slice(0, k)), train = [].concat(...groups.slice(k));
+  const m = trainLR(train.map(x => x.x), train.map(x => x.y), { lr: 0.5, l2: 0.001, balanced: false, center: true });
+  ML.late = { m, n: train.length, pos: train.filter(x => x.y).length, test: evalLR(m, test), nTest: test.length, custs: groups.length, testCusts: k, seed };
+}
+function latePredictions() {
+  const ok = k => store[k] && !store[k].error && store[k].count;
+  if (!results || !ok('ar') || !ok('hist') || !ML.late) return null;
+  const by = histBy(records('hist')), base = results.P.base, m = ML.late.m;
+  const list = records('ar').map(r => ({ ...r, left: r.amount - (isNaN(r.paid) ? 0 : r.paid), late: r.due ? dayDiff(r.due, base) : 0 })).filter(r => r.cust && r.left > 0 && r.due);
+  list.forEach(r => {
+    const prior = by[r.cust];
+    r.key = r.cust + '|' + r.no;
+    r.f = prior && prior.length ? lateFeat(prior, r.amount) : null;
+    r.known = r.late > LATE_DAYS;
+    r.s = r.f ? scoreLR(m, r.f.x) : { p: sigmoid(m.b), c: [0, 0, 0] };
+    r.p = r.known ? 1 : r.s.p; r.pri = r.p * r.left;
+  });
+  list.sort((a, b) => b.pri - a.pri).forEach((r, i) => { r.rank = i + 1; });
+  return list;
+}
+function lateWhy(r) {
+  const f = r.f; if (!f) return ['沒有這位客戶的歷史紀錄，用一般客戶的平均估計'];
+  const t = [
+    '過去 ' + f.t + ' 張帳單有 ' + f.k + ' 張遲付',
+    '最近 ' + f.n3 + ' 張有 ' + f.k3 + ' 張遲付',
+    f.ratio >= 1.05 ? '這次金額是平常的 ' + f.ratio.toFixed(1) + ' 倍' : f.ratio <= 0.95 ? '這次金額比平常小（' + f.ratio.toFixed(1) + ' 倍）' : '這次金額和平常差不多'
+  ];
+  if (r.known) return [t[0]];
+  return r.s.c.map((c, j) => [c, j]).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 2).map(([c, j]) => (c >= 0 ? '↑ ' : '↓ ') + t[j]);
+}
+function earlyDraft(r) {
+  const who = $('#sName').value || '（請填署名）', pay = $('#sPay').value || '（請填匯款資訊）';
+  return r.cust + ' 您好，\n\n先跟您提醒一下，' + (r.no ? '應收單號 ' + r.no + '，' : '') + '未收金額 ' + money(r.left) + '，到期日 ' + r.due + '，' + (r.late < 0 ? '還有 ' + (-r.late) + ' 天到期' : '今天到期') + '。\n\n方便的話請先安排付款；若已經排程，回覆預計匯款日就可以了。\n匯款資訊：' + pay + '\n\n謝謝您！\n' + who;
+}
+
+/* ----- 畫面 ----- */
+function curveSVG(loss, animate) {
+  const W = 320, H = 150, L = 8, R = 8, T = 22, B = 26, max = Math.max(...loss), min = 0;
+  const X = i => L + i / (loss.length - 1) * (W - L - R), Y = v => T + (1 - (v - min) / (max - min || 1)) * (H - T - B);
+  const d = loss.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
+  const end = loss[loss.length - 1];
+  return '<svg class="curve" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="訓練誤差從 ' + loss[0].toFixed(2) + ' 降到 ' + end.toFixed(2) + '">' +
+    '<line x1="' + L + '" y1="' + (H - B) + '" x2="' + (W - R) + '" y2="' + (H - B) + '"/>' +
+    '<path pathLength="1"' + (animate ? ' class="draw"' : '') + ' d="' + d + '"/>' +
+    '<circle cx="' + X(0) + '" cy="' + Y(loss[0]) + '" r="4"/><circle cx="' + X(loss.length - 1) + '" cy="' + Y(end) + '" r="4"/>' +
+    '<text x="' + (X(0) + 8) + '" y="' + (Y(loss[0]) + 4) + '">開始 ' + loss[0].toFixed(2) + '</text>' +
+    '<text x="' + (W - R - 8) + '" y="' + (Y(end) - 9) + '" text-anchor="end">結束 ' + end.toFixed(2) + '</text>' +
+    '<text x="' + L + '" y="' + (H - 8) + '">第 1 輪</text><text x="' + (W - R) + '" y="' + (H - 8) + '" text-anchor="end">第 ' + loss.length + ' 輪</text></svg>';
+}
+function panelHTML(kind, animate) {
+  const A = ML[kind], isA = kind === 'anom', names = isA ? AF : LF, t = A.test;
+  const max = Math.max(...A.m.w.map(Math.abs), 1e-9);
+  const tile = (v, label, cls) => '<div class="tile ' + (cls || '') + '"><b>' + v + '</b><span>' + label + '</span></div>';
+  return '<h3>' + (isA ? '模型訓練：邏輯斯迴歸' : '逾期預測模型：邏輯斯迴歸') + '</h3>' +
+    '<div class="tiles">' + tile(A.n, isA ? '筆訂單拿來訓練（' + A.stores + ' 家店）' : '張歷史帳單拿來訓練') + tile(A.pos, isA ? '其中有問題的' : '其中遲付的') +
+    tile(t.tp + ' / ' + t.pos, isA ? '考試：有問題的抓到幾筆' : '考試：遲付的事先標出幾張', 'good') + tile(t.fp + ' / ' + t.neg, isA ? '考試：正常的被誤判幾筆' : '考試：準時的被誤標幾張') + '</div>' +
+    '<div class="mlstores">' + (isA ? '<span>訓練用哪幾家店：</span>' + Object.keys(CASES).map(k => '<label><input type="checkbox" data-store="' + k + '"' + (ML.stores[k] ? ' checked' : '') + '> ' + esc(INFO[k].name) + '</label>').join('') : '') + '</div>' +
+    '<div class="row"><button type="button" class="btn small" data-train="' + kind + '">重新訓練</button><button type="button" class="btn small ghost" data-train-reset="' + kind + '">還原預設模型</button>' +
+    '<span class="note">每次重新訓練會重新抽' + (isA ? '三成訂單' : '三成客戶') + '當考題，所以數字會有一點不同。</span></div>' +
+    '<div class="mlgrid"><div><b>訓練誤差（越低越好）</b>' + curveSVG(A.m.loss, animate) + '</div>' +
+    '<div><b>模型學到每個因素有多重要</b><div class="bars w">' + names.map((n, j) => '<span>' + esc(n) + '</span><div><i' + (A.m.w[j] < 0 ? ' class="neg"' : '') + ' data-w="' + (Math.abs(A.m.w[j]) / max * 100).toFixed(1) + '"></i></div><b>' + (A.m.w[j] < 0 ? '−' : '') + Math.abs(A.m.w[j]).toFixed(2) + '</b>').join('') + '</div>' +
+    '<p class="note">數字是權重，越大代表這個因素一出現，' + (isA ? '風險分數' : '逾期機率') + '升得越多。權重是訓練出來的，不是人填的。</p></div></div>' +
+    '<p class="note">考試用的是訓練時沒看過的' + (isA ? ' ' + A.nTest + ' 筆訂單' : ' ' + A.testCusts + ' 個客戶、' + A.nTest + ' 張帳單') + '。' + (isA ? '模擬資料裡的錯是我們自己放的，比真實帳目乾淨，分數會偏高；銀行逐日差異不是單筆訂單的事，仍由固定規則處理。' : '逾期的定義：到期後超過 ' + LATE_DAYS + ' 天才付。歷史帳單是模擬的。') + '</p>';
+}
+function growBars(root) { requestAnimationFrame(() => requestAnimationFrame(() => root.querySelectorAll('i[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; }))); }
+function scoreCell(p) { const v = Math.round(p * 100); return '<div class="score ' + (v >= 50 ? 'hi' : v >= 20 ? 'mid' : '') + '"><b>' + v + '</b><div class="track"><i style="width:' + v + '%"></i></div></div>'; }
+function renderML(animate) {
+  const sec = $('#ml');
+  $('#mlPanel').innerHTML = panelHTML('anom', animate); growBars($('#mlPanel'));
+  if (!results) {
+    sec.hidden = !normal; ML.cur = [];
+    $('#mlSum').textContent = '對帳後，這裡會列出每筆訂單的風險分數，和讓它被判成可疑的因素。';
+    $('#mlBody').innerHTML = '<tr><td colspan="5" class="empty">還沒有資料</td></tr>'; $('#btnMlAll').hidden = true; return;
+  }
+  sec.hidden = false;
+  const m = ML.anom.m, rule = new Map();
+  results.exc.forEach(e => { if (!rule.has(e.id)) rule.set(e.id, []); rule.get(e.id).push(e.type); });
+  const rows = orderFeatures(records('orders'), records('payouts'), records('invoices'), results.P.base).map(r => ({ ...r, s: scoreLR(m, r.x), rule: rule.get(r.id) || [] }));
+  rows.forEach(r => { r.p = r.s.p; });
+  rows.sort((a, b) => b.p - a.p); ML.cur = rows;
+  const hot = rows.filter(r => r.p >= 0.5), ruleN = rows.filter(r => r.rule.length).length, both = hot.filter(r => r.rule.length).length;
+  let sum = '這家店 ' + rows.length + ' 筆訂單：模型判 ' + hot.length + ' 筆可疑（分數 50 以上），固定規則列出 ' + ruleN + ' 筆，兩邊都抓到 ' + both + ' 筆' +
+    (hot.length - both ? '，只有模型抓到 ' + (hot.length - both) + ' 筆' : '') + (ruleN - both ? '，只有規則抓到 ' + (ruleN - both) + ' 筆' : '') + '。';
+  if (caseKey && MOCKS[caseKey] && !normal) { const T = MOCKS[caseKey].truth, n = T.filter(Boolean).length; sum += '標準答案：這家店當初放了 ' + n + ' 筆有問題的訂單。'; }
+  $('#mlSum').textContent = sum;
+  const show = ML.showAll ? rows : rows.slice(0, Math.max(8, hot.length));
+  $('#mlBody').innerHTML = show.map(r => {
+    const act = r.s.c.map((c, j) => [c, j]).filter(x => r.x[x[1]] > 0 && x[0] > 0.05).sort((a, b) => b[0] - a[0]);
+    let h = '<tr class="orow" data-ml="' + esc(r.id) + '"><td>' + scoreCell(r.p) + '</td><td class="mono">' + (normal ? '<button type="button" class="link" data-order="' + esc(r.id) + '">' + esc(r.id) + '</button>' : esc(r.id)) + '</td><td class="num-c">' + money(r.amount) + '</td><td>' +
+      (act.length ? act.map(([c, j]) => esc(r.text[j])).join('；') : '<span class="note">沒有</span>') + '</td><td>' + (r.rule.length ? r.rule.map(t => '<span class="pill ' + TYPE[t] + '">' + esc(t) + '</span>').join(' ') : '—') + '</td></tr>';
+    if (ML.open === r.id) {
+      const max = Math.max(...r.s.c.map(Math.abs), 1e-9), z = m.b + r.s.c.reduce((s, v) => s + v, 0);
+      h += '<tr class="why"><td colspan="5"><div class="factors">' + AF.map((n, j) => r.x[j] > 0
+        ? '<span>' + esc(n) + '<br><span class="note">' + esc(r.text[j]) + '</span></span><div><i style="width:' + (Math.abs(r.s.c[j]) / max * 100).toFixed(1) + '%"' + (r.s.c[j] < 0 ? ' class="down"' : '') + '></i></div><b>' + (r.s.c[j] < 0 ? '−' : '+') + Math.abs(r.s.c[j]).toFixed(1) + '</b>'
+        : '<span class="zero">' + esc(n) + '</span><span class="zero">正常</span><b class="zero">0</b>').join('') + '</div>' +
+        '<p class="note" style="margin-top:8px">起點 ' + m.b.toFixed(1) + '（所有因素都正常時），加上各因素的影響力共 ' + z.toFixed(1) + '，經邏輯斯函數換算成風險分數 ' + Math.round(r.p * 100) + '。</p></td></tr>';
+    }
+    return h;
+  }).join('');
+  const b = $('#btnMlAll'); b.hidden = rows.length <= show.length && !ML.showAll; b.textContent = ML.showAll ? '只看分數最高的幾筆' : '顯示全部 ' + rows.length + ' 筆';
+}
+function renderLate(animate) {
+  const box = $('#lateBox'), ok = k => store[k] && !store[k].error && store[k].count;
+  if (!results || !ok('ar')) { box.innerHTML = ''; return; }
+  const list = latePredictions();
+  if (!list) { box.innerHTML = '<h3 class="sub">模型預測：誰可能逾期、先催誰</h3><p class="note">放入「客戶歷史付款紀錄」後，這裡會預測每位客戶逾期的機率，並排出催收優先順序。</p>'; return; }
+  // 幫上面的催收卡片標上優先順序；按鈕可以改用優先順序排
+  const cards = $('#cards'), byKey = new Map(list.map(r => [r.key, r]));
+  cards.querySelectorAll(':scope > .card').forEach(c => {
+    const r = byKey.get(c.dataset.key); if (!r) return;
+    c.querySelector('.meta').insertAdjacentHTML('afterend', '<p class="meta pri"><span class="pill violet">催收優先第 ' + r.rank + ' 位</span><span>' + esc(lateWhy(r)[0].replace(/^[↑↓] /, '')) + '</span></p>');
+  });
+  if (ML.sortPri) Array.from(cards.querySelectorAll(':scope > .card')).sort((a, b) => (byKey.get(a.dataset.key) || { rank: 99 }).rank - (byKey.get(b.dataset.key) || { rank: 99 }).rank).forEach(c => cards.appendChild(c));
+  const early = list.filter(r => r.late <= 0 && r.p >= 0.5);
+  box.innerHTML = '<h3 class="sub">模型預測：誰可能逾期、先催誰</h3>' +
+    '<p class="note">邏輯斯迴歸模型用客戶過去的付款紀錄，估計每張未收帳單「到期後超過 ' + LATE_DAYS + ' 天才付」的機率。優先順序 = 未收金額 × 逾期機率，由大到小。</p>' +
+    '<div class="tablewrap"><table style="min-width:620px"><thead><tr><th>優先</th><th>客戶</th><th class="num-c">未收金額</th><th>現況</th><th>逾期機率</th><th class="num-c">可能收不準時的金額</th><th>模型看到什麼</th></tr></thead><tbody>' +
+    list.map(r => '<tr><td class="mono">' + r.rank + '</td><td>' + esc(r.cust) + '</td><td class="num-c">' + money(r.left) + '</td><td>' + (r.late > 0 ? '已逾期 ' + r.late + ' 天' : r.late === 0 ? '今天到期' : '還有 ' + (-r.late) + ' 天到期') + '</td><td>' +
+      (r.known ? '<span class="pill red">已經逾期</span>' : scoreCell(r.p).replace('</b>', '%</b>')) + '</td><td class="num-c">' + money(r.pri) + '</td><td>' + lateWhy(r).map(esc).join('<br>') + '</td></tr>').join('') +
+    '</tbody></table></div>' +
+    '<div class="row"><button type="button" class="btn small ghost" id="btnSortPri" aria-pressed="' + ML.sortPri + '">' + (ML.sortPri ? '催收卡片改回依逾期天數排' : '催收卡片改依優先順序排') + '</button></div>' +
+    (early.length ? '<h3 class="sub">還沒到期，但模型建議先提醒</h3><div class="cards">' + early.map(r => '<div class="card early' + (sent.has(r.key) ? ' sent' : '') + '" data-key="' + esc(r.key) + '"><h3><span>' + esc(r.cust) + '</span><span class="mono">' + money(r.left) + '</span></h3>' +
+      '<p class="meta">' + esc(r.no || '') + '　到期 ' + esc(r.due) + '　<b>逾期機率 ' + Math.round(r.p * 100) + '%</b></p><p class="meta">' + lateWhy(r).map(esc).join('；') + '</p>' +
+      '<textarea aria-label="給 ' + esc(r.cust) + ' 的到期前提醒">' + esc(earlyDraft(r)) + '</textarea>' +
+      '<div class="row"><button class="btn small" data-copy>複製訊息</button><label><input type="checkbox" data-sent' + (sent.has(r.key) ? ' checked' : '') + '> 我已寄出</label></div></div>').join('') + '</div>' : '') +
+    '<details class="bank" id="lateModel"' + (ML.lateOpen ? ' open' : '') + '><summary>這個模型怎麼訓練的</summary><div class="mlpanel" style="margin-top:8px">' + panelHTML('late', animate) + '</div></details>';
+  growBars(box);
+}
+
+/* 接到原本的流程：原本的函式照跑，跑完再畫機器學習的部分 */
+{
+  const rr = renderResults, ra = renderAR, rs = resetAll, lc = loadCase, rn = refreshNormal, ac = afterChange, sd = showDetail;
+  const clear = () => { ML.open = null; ML.showAll = false; ML.sortPri = false; ML.lateOpen = false; };
+  renderResults = function () { rr(); renderML(); };
+  renderAR = function () { ra(); renderLate(); };
+  afterChange = function () { ac(); if (!results) { renderML(); renderLate(); } };
+  refreshNormal = function () { rn(); if (normal && !results) { renderML(); renderLate(); } };
+  resetAll = function () { clear(); rs(); renderML(); renderLate(); };
+  loadCase = async function (k) { clear(); await lc(k); renderML(); renderLate(); };
+  showDetail = function (id) {
+    sd(id);
+    const r = ML.cur.find(x => x.id === id), last = $('#detail .row:last-child'); if (!r || !last) return;
+    const act = r.s.c.map((c, j) => [c, j]).filter(x => r.x[x[1]] > 0 && x[0] > 0.05).sort((a, b) => b[0] - a[0]);
+    last.insertAdjacentHTML('beforebegin', '<h3>模型風險分數（邏輯斯迴歸）</h3>' + scoreCell(r.p) + '<p class="foot">' + (act.length ? '讓分數變高的因素：' + act.map(([c, j]) => esc(r.text[j])).join('；') : '沒有讓分數變高的因素。') + '</p>');
+  };
+}
+function retrain(kind, seed) {
+  if (kind === 'anom') {
+    const pos = anomRows().filter(r => r.y).length;
+    if (pos < 4) { toast(pos ? '選的店裡有問題的訂單太少，模型學不起來' : '選的店裡沒有任何有問題的訂單，模型沒東西可學'); return; }
+    trainAnom(seed); renderML(true);
+    toast('已重新訓練：考題裡 ' + ML.anom.test.pos + ' 筆有問題，抓到 ' + ML.anom.test.tp + ' 筆');
+  } else {
+    trainLate(seed); ML.lateOpen = true; if (results) renderAR();
+    const box = $('#lateModel'); if (box) { const p = box.querySelector('.mlpanel'); p.innerHTML = panelHTML('late', true); growBars(p); }
+    toast('已重新訓練：考題裡 ' + ML.late.test.pos + ' 張遲付，事先標出 ' + ML.late.test.tp + ' 張');
+  }
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('button');
+  if (!t) { const row = e.target.closest('#ml tr.orow'); if (row) { ML.open = ML.open === row.dataset.ml ? null : row.dataset.ml; renderML(); } return; }
+  if (t.id === 'btnToMl') $('#ml').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  else if (t.dataset.train) retrain(t.dataset.train, (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0);
+  else if (t.dataset.trainReset) { if (t.dataset.trainReset === 'anom') Object.keys(ML.stores).forEach(k => { ML.stores[k] = true; }); retrain(t.dataset.trainReset, DEFAULT_SEED); }
+  else if (t.id === 'btnMlAll') { ML.showAll = !ML.showAll; renderML(); }
+  else if (t.id === 'btnSortPri') { ML.sortPri = !ML.sortPri; renderAR(); }
+});
+document.addEventListener('change', e => { if (e.target.matches('[data-store]')) ML.stores[e.target.dataset.store] = e.target.checked; });
+document.addEventListener('toggle', e => { if (e.target.id === 'lateModel') ML.lateOpen = e.target.open; }, true);
+['sName', 'sPay'].forEach(id => $('#' + id).addEventListener('input', () => { if (results) document.querySelectorAll('#lateBox .card.early').forEach(c => { const r = (latePredictions() || []).find(x => x.key === c.dataset.key); if (r) c.querySelector('textarea').value = earlyDraft(r); }); }));
+trainAnom(DEFAULT_SEED); trainLate(DEFAULT_SEED); renderML(); renderLate();
 </script>
 
 </body>
