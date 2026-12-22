@@ -1276,7 +1276,7 @@ function renderML(animate) {
 }
 function renderLate(animate) {
   const box = $('#lateBox'), ok = k => store[k] && !store[k].error && store[k].count;
-  if (!results || !ok('ar')) { box.innerHTML = ''; return; }
+  if (!results || !ok('ar')) { box.innerHTML = normal ? '<h3 class="sub">模型預測：誰可能逾期、先催誰</h3><p class="note">放入「月結應收」和「客戶歷史付款紀錄」並對帳後，這裡會用邏輯斯迴歸預測每位客戶逾期的機率，並排出催收優先順序。訂單的機器學習風險分數在第 ② 頁最下面。</p>' : ''; return; }
   const list = latePredictions();
   if (!list) { box.innerHTML = '<h3 class="sub">模型預測：誰可能逾期、先催誰</h3><p class="note">放入「客戶歷史付款紀錄」後，這裡會預測每位客戶逾期的機率，並排出催收優先順序。</p>'; return; }
   // 幫上面的催收卡片標上優先順序；按鈕可以改用優先順序排
