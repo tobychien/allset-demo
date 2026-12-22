@@ -191,6 +191,7 @@
   html.normal[data-page="2"] :is(#s1, #s2, #s4, header) { display: none !important; }
   html.normal[data-page="3"] :is(#s1, #s2, #s3, header) { display: none !important; }
   html.normal [data-sample], html.normal .demo-only { display: none !important; }
+  html:not(.normal) .normal-only { display: none !important; }
   html.normal .st-head .num { display: none; }
   .placeholder { opacity: .55; }
   /* 正常模式的加值功能：圖表、明細、趨勢、報告 */
@@ -288,7 +289,7 @@
     <div class="st-head">
       <div class="num">1</div>
       <div class="grow"><h2>上傳檔案</h2><p>支援 CSV、Excel（.xlsx）。常見的欄位名稱會自動認出，認錯了可以手動改。</p></div>
-      <div class="row"><button class="btn ghost" id="btnClear">清除全部</button></div>
+      <div class="row"><button class="btn normal-only" id="btnTry" type="button">沒有檔案？用範例資料試試看</button><button class="btn ghost" id="btnClear">清除全部</button></div>
     </div>
     <div class="slots" id="slots"></div>
     <p class="foot demo-only">模擬資料的欄位參考蝦皮賣家中心公開說明整理，是簡化版，不是實際匯出檔。電子發票需有訂單編號（可放在備註欄）才能和訂單配對。</p>
@@ -1334,6 +1335,7 @@ function retrain(kind, seed) {
 document.addEventListener('click', e => {
   const t = e.target.closest('button');
   if (!t) { const row = e.target.closest('#ml tr.orow'); if (row) { ML.open = ML.open === row.dataset.ml ? null : row.dataset.ml; renderML(); } return; }
+  if (t.id === 'btnTry') loadCase('a');
   if (t.id === 'btnToMl') $('#ml').scrollIntoView({ block: 'start', behavior: 'smooth' });
   else if (t.dataset.train) retrain(t.dataset.train, (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0);
   else if (t.dataset.trainReset) { if (t.dataset.trainReset === 'anom') Object.keys(ML.stores).forEach(k => { ML.stores[k] = true; }); retrain(t.dataset.trainReset, DEFAULT_SEED); }
